@@ -1,0 +1,3 @@
+[tasks.submit]
+description = "Submit main.py to SCITAS Jed"
+run = "./scripts/submit.sh src/main.py --batch slurm/jed.sbatch --env .env"
