@@ -12,4 +12,5 @@
 set -euo pipefail
 python_bin="${1:?Pass the remote Python executable}"
 script="${2:?Pass the remote Python file}"
-exec srun -- "$python_bin" -u "$script"
+shift 2
+exec srun -- "$python_bin" -u "$script" "$@"

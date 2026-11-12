@@ -151,6 +151,9 @@ activemq-data/
 
 # Environments
 .env
+
+# Machine-specific run configuration
+/config.json
 .envrc
 .venv
 env/

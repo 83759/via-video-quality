@@ -6,9 +6,10 @@ usage() {
     cat <<'USAGE'
 Usage: ./scripts/submit.sh SCRIPT.py --batch FILE.sbatch
        [--remote-dir DIR] [--log-dir DIR] [--results-dir DIR]
-       [--python EXECUTABLE] [--env FILE] [-- sbatch options...]
+       [--config FILE] [--python EXECUTABLE] [--env FILE] [-- sbatch options...]
 
 Submits the job, waits until it finishes, and downloads its output and error logs.
+--config uploads a run configuration and passes its path to the Python script.
 Local script and batch paths are relative to your current directory.
 Remote working paths are relative to the remote home, or absolute.
 Log paths are relative to the remote working directory, or absolute.
@@ -23,6 +24,7 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 config_file="$script_dir/../.env"
 local_script=
 batch_script=
+run_config=
 remote_dir=
 remote_log_dir=
 results_dir=results
@@ -31,7 +33,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         -h|--help) usage; exit 0 ;;
         --) shift; break ;;
-        --env|--batch|--remote-dir|--log-dir|--results-dir|--python)
+        --env|--batch|--config|--remote-dir|--log-dir|--results-dir|--python)
             if [[ $# -lt 2 || -z $2 ]]; then
                 printf 'Missing value for %s\n' "$1" >&2
                 exit 1
@@ -39,6 +41,7 @@ while [[ $# -gt 0 ]]; do
             case "$1" in
                 --env) config_file="$2" ;;
                 --batch) batch_script="$2" ;;
+                --config) run_config="$2" ;;
                 --remote-dir) remote_dir="$2" ;;
                 --log-dir) remote_log_dir="$2" ;;
                 --results-dir) results_dir="$2" ;;
@@ -77,7 +80,13 @@ done
 remote_dir="${remote_dir:-/scratch/$SSH_USER/via-video-quality}"
 remote_log_dir="${remote_log_dir:-/home/$SSH_USER/via-video-quality/logs}"
 
-for file in "$local_script" "$batch_script"; do
+upload_files=("$local_script" "$batch_script")
+run_config_name=
+if [[ -n $run_config ]]; then
+    upload_files+=("$run_config")
+    run_config_name="$(basename -- "$run_config")"
+fi
+for file in "${upload_files[@]}"; do
     if [[ ! -f $file ]]; then
         printf 'File not found: %s\n' "$file" >&2
         exit 1
@@ -96,7 +105,7 @@ fi
 
 # Stream the file over SSH so remote paths with spaces work too.
 printf 'Uploading files...\n'
-for file in "$local_script" "$batch_script"; do
+for file in "${upload_files[@]}"; do
     printf -v upload_command 'bash -c %q -- %q %q' \
         'set -euo pipefail; mkdir -p -- "$1"; cat > "$1/$2"' \
         "$remote_dir" "$(basename -- "$file")"
@@ -104,7 +113,7 @@ for file in "$local_script" "$batch_script"; do
 done
 
 remote_command='bash -s --'
-for argument in "$remote_dir" "$remote_log_dir" "$python_bin" "$script_name" "$batch_name" "$@"; do
+for argument in "$remote_dir" "$remote_log_dir" "$python_bin" "$script_name" "$batch_name" "$run_config_name" "$@"; do
     printf -v quoted_argument '%q' "$argument"
     remote_command+=" $quoted_argument"
 done
@@ -122,13 +131,18 @@ log_dir="$2"
 python_bin="$3"
 script_name="$4"
 batch_name="$5"
-shift 5
+run_config_name="$6"
+shift 6
 if [[ $log_dir != /* ]]; then log_dir="$PWD/$log_dir"; fi
 mkdir -p -- "$log_dir"
 
+job_command=("$PWD/$batch_name" "$python_bin" "$PWD/$script_name")
+if [[ -n $run_config_name ]]; then
+    job_command+=(--config "$PWD/$run_config_name")
+fi
 sbatch --parsable "$@" --wait --chdir="$PWD" \
     --output="$log_dir/%j.out" --error="$log_dir/%j.err" \
-    "$PWD/$batch_name" "$python_bin" "$PWD/$script_name"
+    "${job_command[@]}"
 REMOTE
 } 2>"$diagnostics_file" | tee "$submission_file" |
     awk -F';' '{ print "Job " $1 " submitted. Waiting for completion..."; fflush(); }' || job_status=$?
