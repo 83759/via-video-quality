@@ -4,30 +4,34 @@ set -euo pipefail
 
 usage() {
     cat <<'USAGE'
-Usage: ./submit.sh SCRIPT.py --batch FILE.sbatch [--remote-dir DIR] [--log-dir DIR]
-                   [--python EXECUTABLE] [--env FILE] [-- sbatch options...]
+Usage: ./scripts/submit.sh SCRIPT.py --batch FILE.sbatch
+       [--remote-dir DIR] [--log-dir DIR] [--results-dir DIR]
+       [--python EXECUTABLE] [--env FILE] [-- sbatch options...]
 
+Submits the job, waits until it finishes, and downloads its output and error logs.
 Local script and batch paths are relative to your current directory.
 Remote working paths are relative to the remote home, or absolute.
 Log paths are relative to the remote working directory, or absolute.
 Default working directory: /scratch/$SSH_USER/via-video-quality
 Default log directory: /home/$SSH_USER/via-video-quality/logs
+Default local destination: results/<job-id>/
 --python defaults to python3. Only SSH settings are read from .env.
 USAGE
 }
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-config_file="$script_dir/.env"
+config_file="$script_dir/../.env"
 local_script=
 batch_script=
 remote_dir=
 remote_log_dir=
+results_dir=results
 python_bin=python3
 while [[ $# -gt 0 ]]; do
     case "$1" in
         -h|--help) usage; exit 0 ;;
         --) shift; break ;;
-        --env|--batch|--remote-dir|--log-dir|--python)
+        --env|--batch|--remote-dir|--log-dir|--results-dir|--python)
             if [[ $# -lt 2 || -z $2 ]]; then
                 printf 'Missing value for %s\n' "$1" >&2
                 exit 1
@@ -37,6 +41,7 @@ while [[ $# -gt 0 ]]; do
                 --batch) batch_script="$2" ;;
                 --remote-dir) remote_dir="$2" ;;
                 --log-dir) remote_log_dir="$2" ;;
+                --results-dir) results_dir="$2" ;;
                 --python) python_bin="$2" ;;
             esac
             shift 2
@@ -103,7 +108,11 @@ for argument in "$remote_dir" "$remote_log_dir" "$python_bin" "$script_name" "$b
     remote_command+=" $quoted_argument"
 done
 
-job_id=$(ssh "${connection_options[@]}" "$target" "$remote_command" <<'REMOTE'
+submission_file="$(mktemp)"
+trap 'rm -f -- "$submission_file"' EXIT
+job_status=0
+printf 'Submitting job and waiting for completion. Slurm will print the job ID below.\n'
+ssh "${connection_options[@]}" "$target" "$remote_command" <<'REMOTE' | tee "$submission_file" || job_status=$?
 set -euo pipefail
 cd -- "$1"
 log_dir="$2"
@@ -114,23 +123,32 @@ shift 5
 if [[ $log_dir != /* ]]; then log_dir="$PWD/$log_dir"; fi
 mkdir -p -- "$log_dir"
 
-sbatch --parsable "$@" --chdir="$PWD" \
+sbatch --parsable "$@" --wait --chdir="$PWD" \
     --output="$log_dir/%j.out" --error="$log_dir/%j.err" \
     "$PWD/$batch_name" "$python_bin" "$PWD/$script_name"
 REMOTE
-)
+job_id="$(cat -- "$submission_file")"
 job_id=${job_id%%;*}
+if [[ ! $job_id =~ ^[0-9]+$ ]]; then
+    printf 'Submission did not return a job ID.\n' >&2
+    exit 1
+fi
 
 log_dir="$remote_log_dir"
 if [[ $log_dir != /* ]]; then log_dir="${remote_dir%/}/$log_dir"; fi
-printf -v ssh_command '%q ' ssh "${connection_options[@]}" "$target"
-printf 'Submitted job %s\n' "$job_id"
-for command in \
-    "squeue -j $job_id" \
-    "sacct -j $job_id --format=JobID,State,ExitCode"; do
-    printf '%s%q\n' "$ssh_command" "$command"
-done
-for extension in out err; do
-    printf -v command 'cat -- %q' "$log_dir/$job_id.$extension"
-    printf '%s%q\n' "$ssh_command" "$command"
-done
+destination="$results_dir/$job_id"
+mkdir -p -- "$destination"
+
+printf -v fetch_command 'tar -C %q -cf - -- %q %q' \
+    "$log_dir" "$job_id.out" "$job_id.err"
+printf 'Job %s finished with exit code %s. Downloading logs...\n' "$job_id" "$job_status"
+fetch_status=0
+ssh "${connection_options[@]}" "$target" "$fetch_command" | \
+    tar -xf - -C "$destination" || fetch_status=$?
+if [[ $fetch_status -eq 0 ]]; then
+    printf 'Logs saved to %s/\n' "$destination"
+else
+    printf 'Log download failed. Remote logs are in %s on %s.\n' "$log_dir" "$target" >&2
+fi
+if [[ $job_status -ne 0 ]]; then exit "$job_status"; fi
+exit "$fetch_status"

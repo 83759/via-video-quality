@@ -12,12 +12,21 @@ username. Set `SSH_KEY` if you use a specific private key.
 Submit `main.py` to Jed's academic partition.
 
 ```sh
-./submit.sh main.py --batch slurm/jed.sbatch
+./scripts/submit.sh src/main.py --batch slurm/jed.sbatch
 ```
 
-The job runs in `/scratch/<SSH_USER>/via-video-quality`. Slurm writes
-`<job-id>.out` and `<job-id>.err` to `/home/<SSH_USER>/via-video-quality/logs`
-when the job starts. The submission command prints how to check the job and
-read its logs.
+The command waits while the job is queued and running, then downloads its logs
+to `results/<job-id>/`. Open `<job-id>.out` for output and `<job-id>.err` for
+errors. Failed runs also download their logs and return the job's exit code.
 
-Run `./submit.sh --help` for options.
+The job runs in `/scratch/<SSH_USER>/via-video-quality`. Remote logs are kept
+in `/home/<SSH_USER>/via-video-quality/logs`.
+
+To select another Python file or local results directory, run the script directly.
+
+```sh
+./scripts/submit.sh src/main.py --batch slurm/jed.sbatch --results-dir results
+```
+
+Keep the terminal open while waiting.
+Run `./scripts/submit.sh --help` for options.
