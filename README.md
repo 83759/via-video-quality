@@ -20,8 +20,9 @@ Submit `main.py` to Jed's academic partition.
 ./scripts/submit.sh src/main.py --batch slurm/jed.sbatch --config config.json
 ```
 
-The command waits while the job is queued and running, then downloads its logs
-to `results/<job-id>/`. Open `<job-id>.out` for output and `<job-id>.err` for
+The command waits while the job is queued, shows its output and errors live
+while it runs, then downloads its logs to `results/<job-id>/`.
+Open `<job-id>.out` for output and `<job-id>.err` for
 errors. Failed runs also download their logs and return the job's exit code.
 Scheduler diagnostics are saved alongside them in `submission.log`.
 
