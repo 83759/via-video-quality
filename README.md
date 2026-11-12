@@ -18,6 +18,7 @@ Submit `main.py` to Jed's academic partition.
 The command waits while the job is queued and running, then downloads its logs
 to `results/<job-id>/`. Open `<job-id>.out` for output and `<job-id>.err` for
 errors. Failed runs also download their logs and return the job's exit code.
+Scheduler diagnostics are saved alongside them in `submission.log`.
 
 The job runs in `/scratch/<SSH_USER>/via-video-quality`. Remote logs are kept
 in `/home/<SSH_USER>/via-video-quality/logs`.

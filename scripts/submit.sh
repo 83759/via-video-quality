@@ -87,7 +87,7 @@ script_name="$(basename -- "$local_script")"
 batch_name="$(basename -- "$batch_script")"
 
 target="$SSH_USER@$SSH_HOST"
-connection_options=(-o ForwardX11=no -p "$SSH_PORT")
+connection_options=(-o ForwardX11=no -o LogLevel=ERROR -p "$SSH_PORT")
 if [[ -n ${SSH_KEY:-} ]]; then
     key_path="$SSH_KEY"
     if [[ $key_path != /* ]]; then key_path="$config_dir/$key_path"; fi
@@ -95,6 +95,7 @@ if [[ -n ${SSH_KEY:-} ]]; then
 fi
 
 # Stream the file over SSH so remote paths with spaces work too.
+printf 'Uploading files...\n'
 for file in "$local_script" "$batch_script"; do
     printf -v upload_command 'bash -c %q -- %q %q' \
         'set -euo pipefail; mkdir -p -- "$1"; cat > "$1/$2"' \
@@ -109,10 +110,12 @@ for argument in "$remote_dir" "$remote_log_dir" "$python_bin" "$script_name" "$b
 done
 
 submission_file="$(mktemp)"
-trap 'rm -f -- "$submission_file"' EXIT
+diagnostics_file="$(mktemp)"
+trap 'rm -f -- "$submission_file" "$diagnostics_file"' EXIT
 job_status=0
-printf 'Submitting job and waiting for completion. Slurm will print the job ID below.\n'
-ssh "${connection_options[@]}" "$target" "$remote_command" <<'REMOTE' | tee "$submission_file" || job_status=$?
+printf 'Submitting job...\n'
+{
+    ssh "${connection_options[@]}" "$target" "$remote_command" <<'REMOTE'
 set -euo pipefail
 cd -- "$1"
 log_dir="$2"
@@ -127,8 +130,13 @@ sbatch --parsable "$@" --wait --chdir="$PWD" \
     --output="$log_dir/%j.out" --error="$log_dir/%j.err" \
     "$PWD/$batch_name" "$python_bin" "$PWD/$script_name"
 REMOTE
+} 2>"$diagnostics_file" | tee "$submission_file" |
+    awk -F';' '{ print "Job " $1 " submitted. Waiting for completion..."; fflush(); }' || job_status=$?
 job_id="$(cat -- "$submission_file")"
 job_id=${job_id%%;*}
+if [[ $job_status -ne 0 || ! $job_id =~ ^[0-9]+$ ]]; then
+    cat -- "$diagnostics_file" >&2
+fi
 if [[ ! $job_id =~ ^[0-9]+$ ]]; then
     printf 'Submission did not return a job ID.\n' >&2
     exit 1
@@ -138,10 +146,11 @@ log_dir="$remote_log_dir"
 if [[ $log_dir != /* ]]; then log_dir="${remote_dir%/}/$log_dir"; fi
 destination="$results_dir/$job_id"
 mkdir -p -- "$destination"
+cp -- "$diagnostics_file" "$destination/submission.log"
 
 printf -v fetch_command 'tar -C %q -cf - -- %q %q' \
     "$log_dir" "$job_id.out" "$job_id.err"
-printf 'Job %s finished with exit code %s. Downloading logs...\n' "$job_id" "$job_status"
+printf 'Job %s finished (exit %s). Downloading logs...\n' "$job_id" "$job_status"
 fetch_status=0
 ssh "${connection_options[@]}" "$target" "$fetch_command" | \
     tar -xf - -C "$destination" || fetch_status=$?
