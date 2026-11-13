@@ -1,5 +1,6 @@
 {
   "dataset": {
-    "root": "/path/to/dataset"
+    "root": "/path/to/dataset",
+    "annotations_file": "annotations_frames.csv"
   }
 }

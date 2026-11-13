@@ -11,12 +11,15 @@ Usage: ./scripts/submit.sh SCRIPT.py --batch FILE.sbatch
 Submits the job, streams live output, and downloads its output and error logs.
 --config uploads a run configuration and passes its path to the Python script.
 Local script and batch paths are relative to your current directory.
+Python files under the selected script's directory are uploaded together.
 Remote working paths are relative to the remote home, or absolute.
 Log paths are relative to the remote working directory, or absolute.
 Default working directory: /scratch/$SSH_USER/via-video-quality
 Default log directory: /home/$SSH_USER/via-video-quality/logs
 Default local destination: results/<job-id>/
---python defaults to python3. Only SSH settings are read from .env.
+The remote .venv is created and dependencies installed automatically.
+--python selects an existing interpreter instead of the managed environment.
+Only SSH settings are read from .env.
 USAGE
 }
 
@@ -43,7 +46,7 @@ run_config=
 remote_dir=
 remote_log_dir=
 results_dir=results
-python_bin=python3
+python_bin=
 while [[ $# -gt 0 ]]; do
     case "$1" in
         -h|--help) usage; exit 0 ;;
@@ -95,13 +98,14 @@ done
 remote_dir="${remote_dir:-/scratch/$SSH_USER/via-video-quality}"
 remote_log_dir="${remote_log_dir:-/home/$SSH_USER/via-video-quality/logs}"
 
-upload_files=("$local_script" "$batch_script")
+source_dir="$(cd -- "$(dirname -- "$local_script")" && pwd)"
+upload_files=("$batch_script" "$script_dir/../requirements.txt")
 run_config_name=
 if [[ -n $run_config ]]; then
     upload_files+=("$run_config")
     run_config_name="$(basename -- "$run_config")"
 fi
-for file in "${upload_files[@]}"; do
+for file in "$local_script" "${upload_files[@]}"; do
     if [[ ! -f $file ]]; then
         printf 'File not found: %s\n' "$file" >&2
         exit 1
@@ -118,8 +122,18 @@ if [[ -n ${SSH_KEY:-} ]]; then
     connection_options+=(-i "$key_path")
 fi
 
-# Stream the file over SSH so remote paths with spaces work too.
 printf 'Uploading files...\n'
+printf -v upload_command 'bash -c %q -- %q' \
+    'set -euo pipefail; mkdir -p -- "$1"; tar -xf - -C "$1"' \
+    "$remote_dir"
+
+(
+    cd -- "$source_dir"
+    find . \( -name .git -o -name .venv -o -name __pycache__ \) -prune \
+        -o -type f -name '*.py' -print0 |
+        COPYFILE_DISABLE=1 tar --no-xattrs --no-acls --null -T - -cf -
+) | ssh "${connection_options[@]}" "$target" "$upload_command"
+
 for file in "${upload_files[@]}"; do
     printf -v upload_command 'bash -c %q -- %q %q' \
         'set -euo pipefail; mkdir -p -- "$1"; cat > "$1/$2"' \
@@ -127,7 +141,7 @@ for file in "${upload_files[@]}"; do
     ssh "${connection_options[@]}" "$target" "$upload_command" < "$file"
 done
 
-printf -v remote_command '%q -' "$python_bin"
+printf -v remote_command '%q -' "${python_bin:-python3}"
 for argument in "$remote_dir" "$remote_log_dir" "$python_bin" "$script_name" "$batch_name" "$run_config_name" "$@"; do
     printf -v quoted_argument '%q' "$argument"
     remote_command+=" $quoted_argument"
@@ -137,7 +151,7 @@ submission_file="$(mktemp)"
 diagnostics_file="$(mktemp)"
 trap 'rm -f -- "$submission_file" "$diagnostics_file"' EXIT
 job_status=0
-printf 'Submitting job...\n'
+printf 'Preparing environment and submitting job...\n'
 ssh "${connection_options[@]}" "$target" "$remote_command" \
     < "$script_dir/remote_submit.py" 2>"$diagnostics_file" |
     display_job_output "$submission_file" || job_status=$?

@@ -1,5 +1,7 @@
 """Submit a Slurm job and stream its logs over the SSH connection."""
 
+import fcntl
+import hashlib
 import os
 import shutil
 import subprocess
@@ -7,6 +9,46 @@ import sys
 import time
 from contextlib import ExitStack
 from pathlib import Path
+
+
+def prepare_environment(work_dir: Path) -> Path:
+    """Create the project environment and refresh changed requirements."""
+    environment_dir = work_dir / ".venv"
+    python = environment_dir / "bin" / "python"
+    requirements = work_dir / "requirements.txt"
+    fingerprint = hashlib.sha256(requirements.read_bytes()).hexdigest()
+    installed_requirements = environment_dir / ".requirements.sha256"
+
+    with (work_dir / ".venv.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+
+        if not python.is_file() or not (environment_dir / "bin" / "pip").is_file():
+            subprocess.run(
+                [sys.executable, "-m", "venv", str(environment_dir)],
+                check=True,
+                stdout=sys.stderr,
+            )
+
+        if (
+            not installed_requirements.is_file()
+            or installed_requirements.read_text() != fingerprint
+        ):
+            subprocess.run(
+                [
+                    str(python),
+                    "-m",
+                    "pip",
+                    "install",
+                    "--disable-pip-version-check",
+                    "-r",
+                    str(requirements),
+                ],
+                check=True,
+                stdout=sys.stderr,
+            )
+            installed_requirements.write_text(fingerprint)
+
+    return python
 
 
 def stream_logs(process: subprocess.Popen, log_paths: list[Path]) -> int:
@@ -49,6 +91,9 @@ def main() -> int:
 
     log_dir = Path(remote_log_dir).expanduser().resolve()
     log_dir.mkdir(parents=True, exist_ok=True)
+
+    if not python_bin:
+        python_bin = str(prepare_environment(work_dir))
 
     job_command = [
         str(work_dir / batch_name),
@@ -96,6 +141,12 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         sys.exit(main())
+    except subprocess.CalledProcessError as error:
+        print(
+            f"Python environment setup failed (exit {error.returncode}).",
+            file=sys.stderr,
+        )
+        sys.exit(error.returncode)
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         sys.exit(1)

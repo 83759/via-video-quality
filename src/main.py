@@ -1,11 +1,13 @@
-"""Load the run configuration and validate the dataset location."""
+"""Run the dummy example method with the configured dataset."""
 
 import argparse
 import json
 from pathlib import Path
 
+from methods.dummy.method import run
 
-def load_dataset_root(config_path: Path) -> Path:
+
+def load_config(config_path: Path) -> dict:
     config_path = config_path.expanduser().resolve()
 
     with config_path.open(encoding="utf-8") as config_file:
@@ -28,10 +30,11 @@ def load_dataset_root(config_path: Path) -> Path:
     if not dataset_root.is_dir():
         raise ValueError(f"Dataset directory does not exist: {dataset_root}")
 
-    return dataset_root
+    config["dataset"]["root"] = dataset_root
+    return config
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--config",
@@ -42,11 +45,10 @@ def main():
     args = parser.parse_args()
 
     try:
-        dataset_root = load_dataset_root(args.config)
-    except (OSError, ValueError) as error:
+        config = load_config(args.config)
+        run(config["dataset"])
+    except (OSError, TypeError, ValueError) as error:
         parser.error(str(error))
-
-    print(f"Dataset directory: {dataset_root}")
 
 
 if __name__ == "__main__":

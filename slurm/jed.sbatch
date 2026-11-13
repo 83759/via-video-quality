@@ -10,6 +10,10 @@
 #SBATCH --time=00:02:00
 
 set -euo pipefail
+
+export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
+export MKL_NUM_THREADS="$OMP_NUM_THREADS"
+
 python_bin="${1:?Pass the remote Python executable}"
 script="${2:?Pass the remote Python file}"
 shift 2
