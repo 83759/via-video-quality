@@ -1,45 +1,51 @@
 ---
 name: clean-code
-description: Apply this repository's formatting and readability conventions when writing, editing, or reviewing Python and shell code.
+description: Apply this repository's readability and formatting principles when writing, editing, or reviewing code in any programming language.
 ---
 
 # Clean code
 
-Follow these conventions when adding or editing code in this repository. Use
-`src/main.py` as the reference for spacing and readable Python layout.
+Apply these principles to code in every language used in this repository.
+Follow the language's idioms and the project's existing conventions. Python and
+shell below illustrate how to apply the shared principles.
 
 ## Readability
 
 - Write straightforward code with descriptive names and explicit steps.
-- Separate logical stages with a single blank line. Configuration loading,
-  validation, path resolution, and execution should be easy to distinguish.
+- Separate logical stages with blank lines so that each step is easy to follow.
 - Keep related statements together. Avoid both dense blocks and a blank line
   after every statement.
 - Use early validation and clear errors to keep the main execution path readable.
 - Keep functions focused. Extract a helper when it gives a coherent operation a
   useful name or removes duplication.
+- Follow the language's naming conventions and use type information where it
+  clarifies interfaces and follows existing project conventions.
+- Prefer readable control flow and expressions. Expand code when nested
+  expressions, compressed statements, or several operations hide its intent.
 - Add abstractions, classes, dependencies, and configuration layers only when the
   requested behavior needs them.
 - Write comments that explain intent or a constraint. Avoid comments that repeat
   the code.
 
-## Python formatting
+## Formatting
 
-- Follow PEP 8 and any formatter configuration already present in the repository.
-- Use four spaces for indentation and two blank lines between top-level functions
-  and classes.
-- Group imports into standard library, third-party, and project imports, with a
-  blank line between groups.
-- When an argument list spans multiple lines, put each argument on its own line,
-  include a trailing comma, and put the closing parenthesis on its own line.
-- Use descriptive `snake_case` names and clear parameter and return annotations
-  for new functions.
-- Prefer ordinary statements over nested expressions, inline conditionals, and
-  comprehensions with several transformations or conditions.
-- Use multiline control flow. Avoid semicolon-separated statements and inline
-  `if`, `try`, or loop bodies.
+- Follow the language's established style guide and any formatter configuration
+  present in the repository.
+- Use consistent indentation, spaces, line breaks, and separation between
+  declarations, following the language's conventions.
+- Group imports or dependencies according to the language and project conventions.
+- Break long calls and declarations across lines so each argument or item is easy
+  to scan. Use trailing commas and closing delimiters as the language permits.
+- Expand conditionals and loops into readable blocks when several statements or
+  branches would otherwise be compressed onto one line.
 
-For example, format a multiline call like this.
+## Examples
+
+### Python
+
+Follow PEP 8, including four-space indentation, two blank lines between top-level
+functions, and `snake_case` names. Use `src/main.py` as a project example.
+A multiline call puts each argument on its own line.
 
 ```python
 parser.add_argument(
@@ -50,13 +56,20 @@ parser.add_argument(
 )
 ```
 
-## Shell scripts
+### Shell
 
-- Quote variable expansions and use arrays for commands with variable arguments.
-- Use multiline conditionals and loops instead of compressing several statements
-  onto one line.
-- Separate parsing, validation, remote execution, and result handling with blank
-  lines.
+Quote variable expansions, use arrays for commands with variable arguments, and
+separate validation from execution.
+
+```bash
+if [[ ! -f "$config_file" ]]; then
+    printf 'Configuration file not found: %s\n' "$config_file" >&2
+    exit 1
+fi
+
+command=(python3 "$script" --config "$config_file")
+"${command[@]}"
+```
 
 ## Editing and verification
 
