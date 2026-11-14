@@ -44,7 +44,7 @@ def main() -> None:
         "--method",
         type=str,
         default="cnn",
-        choices=["dummy", "cnn"],
+        choices=["dummy", "cnn", "laplacian"],
         help="Method to execute (default: cnn)",
     )
     args = parser.parse_args()
@@ -57,6 +57,8 @@ def main() -> None:
             from methods.dummy.method import run
         elif selected_method == "cnn":
             from methods.cnn.method import run
+        elif selected_method == "laplacian":
+            from methods.laplacian.method import run
         else:
             raise ValueError(f"Unknown method: {selected_method}")
 
