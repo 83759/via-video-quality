@@ -8,11 +8,16 @@ Usage: ./scripts/submit.sh SCRIPT.py --batch FILE.sbatch
        [--remote-dir DIR] [--log-dir DIR] [--results-dir DIR]
        [--config FILE] [--python EXECUTABLE] [--env FILE]
        [-- python arguments...]
+       ./scripts/submit.sh --resume JOB_ID
+       [--remote-dir DIR] [--log-dir DIR] [--results-dir DIR]
+       [--python EXECUTABLE] [--env FILE]
 
 Submits the job, streams live output, and downloads its output and error logs.
 --config uploads a run configuration and passes its path to the Python script.
 -- passes all remaining arguments unchanged to the Python script.
 Cluster resource settings belong in the batch file.
+--resume reconnects to an existing job, replays its logs, and follows new output.
+Use the same --remote-dir and --log-dir overrides as the original submission.
 Local script and batch paths are relative to your current directory.
 Python files under the selected script's directory are uploaded together.
 Remote working paths are relative to the remote home, or absolute.
@@ -35,7 +40,7 @@ display_job_output() {
     fi
 
     printf '%s\n' "$submission" > "$submission_path"
-    printf 'Job %s submitted. Waiting for output...\n' "${submission%%;*}"
+    printf 'Following job %s. Waiting for output...\n' "${submission%%;*}"
     printf '\n----- Live job output -----\n'
     cat
     printf '\n----- End job output -----\n\n'
@@ -50,11 +55,12 @@ remote_dir=
 remote_log_dir=
 results_dir=results
 python_bin=
+resume_job_id=
 while [[ $# -gt 0 ]]; do
     case "$1" in
         -h|--help) usage; exit 0 ;;
         --) shift; break ;;
-        --env|--batch|--config|--remote-dir|--log-dir|--results-dir|--python)
+        --env|--batch|--config|--remote-dir|--log-dir|--results-dir|--python|--resume)
             if [[ $# -lt 2 || -z $2 ]]; then
                 printf 'Missing value for %s\n' "$1" >&2
                 exit 1
@@ -67,6 +73,7 @@ while [[ $# -gt 0 ]]; do
                 --log-dir) remote_log_dir="$2" ;;
                 --results-dir) results_dir="$2" ;;
                 --python) python_bin="$2" ;;
+                --resume) resume_job_id="$2" ;;
             esac
             shift 2
             ;;
@@ -81,7 +88,16 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
-if [[ -z $local_script || -z $batch_script ]]; then
+if [[ -n $resume_job_id ]]; then
+    if [[ ! $resume_job_id =~ ^[1-9][0-9]*$ ]]; then
+        printf 'Job ID must be a positive integer.\n' >&2
+        exit 1
+    fi
+    if [[ -n $local_script || -n $batch_script || -n $run_config || $# -gt 0 ]]; then
+        printf '%s\n' '--resume cannot be combined with a script, --batch, --config, or Python arguments.' >&2
+        exit 1
+    fi
+elif [[ -z $local_script || -z $batch_script ]]; then
     usage >&2
     exit 1
 fi
@@ -104,22 +120,6 @@ done
 remote_dir="${remote_dir:-/scratch/$SSH_USER/via-video-quality}"
 remote_log_dir="${remote_log_dir:-/home/$SSH_USER/via-video-quality/logs}"
 
-source_dir="$(cd -- "$(dirname -- "$local_script")" && pwd)"
-upload_files=("$batch_script" "$script_dir/../requirements.txt")
-run_config_name=
-if [[ -n $run_config ]]; then
-    upload_files+=("$run_config")
-    run_config_name="$(basename -- "$run_config")"
-fi
-for file in "$local_script" "${upload_files[@]}"; do
-    if [[ ! -f $file ]]; then
-        printf 'File not found: %s\n' "$file" >&2
-        exit 1
-    fi
-done
-script_name="$(basename -- "$local_script")"
-batch_name="$(basename -- "$batch_script")"
-
 target="$SSH_USER@$SSH_HOST"
 connection_options=(-o ForwardX11=no -o LogLevel=ERROR -p "$SSH_PORT")
 if [[ -n ${SSH_KEY:-} ]]; then
@@ -128,29 +128,53 @@ if [[ -n ${SSH_KEY:-} ]]; then
     connection_options+=(-i "$key_path")
 fi
 
-printf 'Uploading files...\n'
-printf -v upload_command 'bash -c %q -- %q' \
-    'set -euo pipefail; mkdir -p -- "$1"; tar -xf - -C "$1"' \
-    "$remote_dir"
+if [[ -z $resume_job_id ]]; then
+    source_dir="$(cd -- "$(dirname -- "$local_script")" && pwd)"
+    upload_files=("$batch_script" "$script_dir/../requirements.txt")
+    run_config_name=
+    if [[ -n $run_config ]]; then
+        upload_files+=("$run_config")
+        run_config_name="$(basename -- "$run_config")"
+    fi
+    for file in "$local_script" "${upload_files[@]}"; do
+        if [[ ! -f $file ]]; then
+            printf 'File not found: %s\n' "$file" >&2
+            exit 1
+        fi
+    done
+    script_name="$(basename -- "$local_script")"
+    batch_name="$(basename -- "$batch_script")"
 
-(
-    cd -- "$source_dir"
-    find . \( -name .git -o -name .venv -o -name __pycache__ \) -prune \
-        -o -type f -name '*.py' -print0 |
-        COPYFILE_DISABLE=1 tar --no-xattrs --no-acls --null -T - -cf -
-) | ssh "${connection_options[@]}" "$target" "$upload_command"
+    printf 'Uploading files...\n'
+    printf -v upload_command 'bash -c %q -- %q' \
+        'set -euo pipefail; mkdir -p -- "$1"; tar -xf - -C "$1"' \
+        "$remote_dir"
 
-for file in "${upload_files[@]}"; do
-    printf -v upload_command 'bash -c %q -- %q %q' \
-        'set -euo pipefail; mkdir -p -- "$1"; cat > "$1/$2"' \
-        "$remote_dir" "$(basename -- "$file")"
-    ssh "${connection_options[@]}" "$target" "$upload_command" < "$file"
-done
+    (
+        cd -- "$source_dir"
+        find . \( -name .git -o -name .venv -o -name __pycache__ \) -prune \
+            -o -type f -name '*.py' -print0 |
+            COPYFILE_DISABLE=1 tar --no-xattrs --no-acls --null -T - -cf -
+    ) | ssh "${connection_options[@]}" "$target" "$upload_command"
+
+    for file in "${upload_files[@]}"; do
+        printf -v upload_command 'bash -c %q -- %q %q' \
+            'set -euo pipefail; mkdir -p -- "$1"; cat > "$1/$2"' \
+            "$remote_dir" "$(basename -- "$file")"
+        ssh "${connection_options[@]}" "$target" "$upload_command" < "$file"
+    done
+fi
 
 printf -v remote_command '%q -' "${python_bin:-python3}"
-for argument in \
-    "$remote_dir" "$remote_log_dir" "$python_bin" \
-    "$script_name" "$batch_name" "$run_config_name" "$@"; do
+if [[ -n $resume_job_id ]]; then
+    remote_arguments=(--resume "$remote_dir" "$remote_log_dir" "$resume_job_id")
+else
+    remote_arguments=(
+        "$remote_dir" "$remote_log_dir" "$python_bin"
+        "$script_name" "$batch_name" "$run_config_name" "$@"
+    )
+fi
+for argument in "${remote_arguments[@]}"; do
     printf -v quoted_argument '%q' "$argument"
     remote_command+=" $quoted_argument"
 done
@@ -159,7 +183,11 @@ submission_file="$(mktemp)"
 diagnostics_file="$(mktemp)"
 trap 'rm -f -- "$submission_file" "$diagnostics_file"' EXIT
 job_status=0
-printf 'Preparing environment and submitting job...\n'
+if [[ -n $resume_job_id ]]; then
+    printf 'Reconnecting to job %s...\n' "$resume_job_id"
+else
+    printf 'Preparing environment and submitting job...\n'
+fi
 ssh "${connection_options[@]}" "$target" "$remote_command" \
     < "$script_dir/remote_submit.py" 2>"$diagnostics_file" |
     display_job_output "$submission_file" || job_status=$?
@@ -169,7 +197,7 @@ if [[ $job_status -ne 0 || ! $job_id =~ ^[0-9]+$ ]]; then
     cat -- "$diagnostics_file" >&2
 fi
 if [[ ! $job_id =~ ^[0-9]+$ ]]; then
-    printf 'Submission did not return a job ID.\n' >&2
+    printf 'Remote connection did not return a job ID.\n' >&2
     exit 1
 fi
 
@@ -177,11 +205,15 @@ log_dir="$remote_log_dir"
 if [[ $log_dir != /* ]]; then log_dir="${remote_dir%/}/$log_dir"; fi
 destination="$results_dir/$job_id"
 mkdir -p -- "$destination"
-cp -- "$diagnostics_file" "$destination/submission.log"
+if [[ -n $resume_job_id ]]; then
+    cat -- "$diagnostics_file" >> "$destination/resume.log"
+else
+    cp -- "$diagnostics_file" "$destination/submission.log"
+fi
 
 printf -v fetch_command 'tar -C %q -cf - -- %q %q' \
     "$log_dir" "$job_id.out" "$job_id.err"
-printf 'Job %s finished (exit %s). Downloading logs...\n' "$job_id" "$job_status"
+printf 'Job %s monitoring ended (exit %s). Downloading logs...\n' "$job_id" "$job_status"
 fetch_status=0
 ssh "${connection_options[@]}" "$target" "$fetch_command" | \
     tar -xf - -C "$destination" || fetch_status=$?

@@ -1,4 +1,4 @@
-"""Submit a Slurm job and stream its logs over the SSH connection."""
+"""Submit or reconnect to a Slurm job and stream its logs over SSH."""
 
 import fcntl
 import hashlib
@@ -9,6 +9,94 @@ import sys
 import time
 from contextlib import ExitStack
 from pathlib import Path
+from typing import Callable, Optional
+
+
+JOB_POLL_INTERVAL = 15.0
+ACCOUNTING_ATTEMPTS = 3
+TERMINAL_STATES = {
+    "BOOT_FAIL",
+    "CANCELLED",
+    "COMPLETED",
+    "DEADLINE",
+    "FAILED",
+    "NODE_FAIL",
+    "OUT_OF_MEMORY",
+    "PREEMPTED",
+    "REVOKED",
+    "TIMEOUT",
+}
+
+
+class JobMonitor:
+    """Poll an existing job without tying its lifetime to the SSH session."""
+
+    def __init__(self, job_id: str) -> None:
+        self.job_id = job_id
+        self.next_poll = 0.0
+        self.accounting_attempts = 0
+
+    def poll(self) -> Optional[int]:
+        now = time.monotonic()
+        if now < self.next_poll:
+            return None
+        self.next_poll = now + JOB_POLL_INTERVAL
+
+        queue = subprocess.run(
+            [
+                "squeue",
+                "--noheader",
+                f"--user={os.getuid()}",
+                "--states=all",
+                "--format=%A|%T",
+            ],
+            check=True,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        for line in queue.stdout.splitlines():
+            job_id, state = line.strip().split("|")
+            if job_id == self.job_id and state not in TERMINAL_STATES:
+                self.accounting_attempts = 0
+                return None
+
+        accounting = subprocess.run(
+            [
+                "sacct",
+                f"--jobs={self.job_id}",
+                "--allocations",
+                "--noheader",
+                "--parsable2",
+                "--format=JobIDRaw,State%40,ExitCode",
+            ],
+            check=True,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        for line in accounting.stdout.splitlines():
+            job_id, state, exit_code = line.strip().split("|")
+            if job_id != self.job_id:
+                continue
+            state = state.split()[0]
+            if state not in TERMINAL_STATES:
+                continue
+
+            status, signal = map(int, exit_code.split(":"))
+            print(f"Job {self.job_id}: {state}", flush=True)
+            if signal:
+                return min(128 + signal, 255)
+            if status:
+                return min(status, 255)
+            return 0 if state == "COMPLETED" else 1
+
+        # Accounting can lag behind the job disappearing from the queue.
+        self.accounting_attempts += 1
+        if self.accounting_attempts >= ACCOUNTING_ATTEMPTS:
+            raise ValueError(
+                f"Job {self.job_id} is absent from the queue and its final status "
+                "is unavailable in accounting. Check the job ID or retry later."
+            )
+        return None
 
 
 def prepare_environment(work_dir: Path) -> Path:
@@ -51,12 +139,15 @@ def prepare_environment(work_dir: Path) -> Path:
     return python
 
 
-def stream_logs(process: subprocess.Popen, log_paths: list[Path]) -> int:
+def stream_logs(
+    poll_exit_code: Callable[[], Optional[int]],
+    log_paths: list[Path],
+) -> int:
     streams = {}
 
     with ExitStack() as stack:
         while True:
-            finished = process.poll() is not None
+            exit_code = poll_exit_code()
 
             for path in log_paths:
                 if path not in streams:
@@ -69,13 +160,27 @@ def stream_logs(process: subprocess.Popen, log_paths: list[Path]) -> int:
 
             sys.stdout.buffer.flush()
 
-            if finished:
-                return process.wait()
+            if exit_code is not None:
+                return exit_code
 
             time.sleep(0.2)
 
 
 def main() -> int:
+    if sys.argv[1:2] == ["--resume"]:
+        remote_dir, remote_log_dir, job_id = sys.argv[2:5]
+        if not job_id.isascii() or not job_id.isdigit() or int(job_id) < 1:
+            raise ValueError("Job ID must be a positive integer")
+
+        log_dir = Path(remote_log_dir).expanduser()
+        if not log_dir.is_absolute():
+            log_dir = Path(remote_dir).expanduser() / log_dir
+        log_dir = log_dir.resolve()
+        print(job_id, flush=True)
+        monitor = JobMonitor(job_id)
+        log_paths = [log_dir / f"{job_id}.out", log_dir / f"{job_id}.err"]
+        return stream_logs(monitor.poll, log_paths)
+
     (
         remote_dir,
         remote_log_dir,
@@ -132,7 +237,7 @@ def main() -> int:
             sys.stdout.buffer.flush()
 
             log_paths = [log_dir / f"{job_id}.out", log_dir / f"{job_id}.err"]
-            return stream_logs(process, log_paths)
+            return stream_logs(process.poll, log_paths)
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -144,7 +249,7 @@ if __name__ == "__main__":
         sys.exit(main())
     except subprocess.CalledProcessError as error:
         print(
-            f"Python environment setup failed (exit {error.returncode}).",
+            f"Remote command failed (exit {error.returncode}): {error.cmd}",
             file=sys.stderr,
         )
         sys.exit(error.returncode)

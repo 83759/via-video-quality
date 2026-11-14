@@ -1,3 +1,7 @@
 [tasks.submit]
 description = "Submit main.py to SCITAS Jed, stream output, and download logs"
 run = "./scripts/submit.sh src/main.py --batch slurm/jed.example.sbatch --env .env --config config.json --"
+
+[tasks.resume]
+description = "Reconnect to a SCITAS job by ID and download its logs"
+run = "./scripts/submit.sh --resume"
