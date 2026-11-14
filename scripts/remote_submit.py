@@ -84,7 +84,7 @@ def main() -> int:
         batch_name,
         config_name,
     ) = sys.argv[1:7]
-    sbatch_options = sys.argv[7:]
+    script_arguments = sys.argv[7:]
 
     work_dir = Path(remote_dir).expanduser().resolve()
     os.chdir(work_dir)
@@ -104,10 +104,11 @@ def main() -> int:
     if config_name:
         job_command.extend(["--config", str(work_dir / config_name)])
 
+    job_command.extend(script_arguments)
+
     command = [
         "sbatch",
         "--parsable",
-        *sbatch_options,
         "--wait",
         f"--chdir={work_dir}",
         f"--output={log_dir}/%j.out",

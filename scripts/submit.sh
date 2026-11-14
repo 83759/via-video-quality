@@ -6,10 +6,13 @@ usage() {
     cat <<'USAGE'
 Usage: ./scripts/submit.sh SCRIPT.py --batch FILE.sbatch
        [--remote-dir DIR] [--log-dir DIR] [--results-dir DIR]
-       [--config FILE] [--python EXECUTABLE] [--env FILE] [-- sbatch options...]
+       [--config FILE] [--python EXECUTABLE] [--env FILE]
+       [-- python arguments...]
 
 Submits the job, streams live output, and downloads its output and error logs.
 --config uploads a run configuration and passes its path to the Python script.
+-- passes all remaining arguments unchanged to the Python script.
+Cluster resource settings belong in the batch file.
 Local script and batch paths are relative to your current directory.
 Python files under the selected script's directory are uploaded together.
 Remote working paths are relative to the remote home, or absolute.
@@ -67,7 +70,10 @@ while [[ $# -gt 0 ]]; do
             esac
             shift 2
             ;;
-        -*) printf 'Unknown option: %s. Put sbatch options after --.\n' "$1" >&2; exit 1 ;;
+        -*)
+            printf 'Unknown option: %s. Put Python arguments after --.\n' "$1" >&2
+            exit 1
+            ;;
         *)
             if [[ -n $local_script ]]; then usage >&2; exit 1; fi
             local_script="$1"
@@ -142,7 +148,9 @@ for file in "${upload_files[@]}"; do
 done
 
 printf -v remote_command '%q -' "${python_bin:-python3}"
-for argument in "$remote_dir" "$remote_log_dir" "$python_bin" "$script_name" "$batch_name" "$run_config_name" "$@"; do
+for argument in \
+    "$remote_dir" "$remote_log_dir" "$python_bin" \
+    "$script_name" "$batch_name" "$run_config_name" "$@"; do
     printf -v quoted_argument '%q' "$argument"
     remote_command+=" $quoted_argument"
 done
