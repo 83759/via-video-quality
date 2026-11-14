@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-#SBATCH --job-name=via-smoke
+#SBATCH --job-name=via-jed-cpu
 #SBATCH --account=master
 #SBATCH --partition=academic
 #SBATCH --qos=academic
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=1
-#SBATCH --mem=1G
-#SBATCH --time=00:02:00
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=16G
+#SBATCH --time=01:00:00
 
 set -euo pipefail
 
-export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
+export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-8}"
 export MKL_NUM_THREADS="$OMP_NUM_THREADS"
 
 python_bin="${1:?Pass the remote Python executable}"

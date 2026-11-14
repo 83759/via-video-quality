@@ -1,10 +1,8 @@
-"""Run the dummy example method with the configured dataset."""
+"""Run methods with the configured dataset."""
 
 import argparse
 import json
 from pathlib import Path
-
-from methods.dummy.method import run
 
 
 def load_config(config_path: Path) -> dict:
@@ -42,10 +40,26 @@ def main() -> None:
         default=Path("config.json"),
         help="Run configuration file (default: config.json)",
     )
+    parser.add_argument(
+        "--method",
+        type=str,
+        default="cnn",
+        choices=["dummy", "cnn"],
+        help="Method to execute (default: cnn)",
+    )
     args = parser.parse_args()
 
     try:
         config = load_config(args.config)
+        selected_method = config.get("method", args.method)
+
+        if selected_method == "dummy":
+            from methods.dummy.method import run
+        elif selected_method == "cnn":
+            from methods.cnn.method import run
+        else:
+            raise ValueError(f"Unknown method: {selected_method}")
+
         run(config["dataset"])
     except (OSError, TypeError, ValueError) as error:
         parser.error(str(error))
