@@ -152,6 +152,16 @@ def run(dataset_config: dict, num_epochs: int = NUM_EPOCHS, lr: float = LR) -> T
     train_set, val_set = split_cases(dataset)
     print(f"Dataset loaded: {len(dataset)} frames -> Train: {len(train_set)} frames, Val: {len(val_set)} frames")
 
+    # Compute smoothed pos_weight using square root of class imbalance ratio.
+    # This prevents extreme gradient spikes while still boosting recall on rare defects.
+    train_targets = dataset.targets[train_set.indices]
+    nb_pos = train_targets.sum(dim=0).clamp(min=1)
+    nb_neg = (train_targets.shape[0] - train_targets.sum(dim=0)).clamp(min=1)
+    pos_weight = torch.sqrt(nb_neg / nb_pos).to(device)
+    print("Smoothed class imbalance pos_weight per defect:")
+    for name, w in zip(TARGET_NAMES, pos_weight.tolist()):
+        print(f"  {name:<14}: {w:.1f}")
+
     is_cuda = (device.type == "cuda")
     loader_kwargs = {
         "batch_size": BATCH_SIZE,
@@ -166,8 +176,8 @@ def run(dataset_config: dict, num_epochs: int = NUM_EPOCHS, lr: float = LR) -> T
     val_loader = DataLoader(val_set, shuffle=False, **loader_kwargs)
 
     model = SimpleCNN(num_classes=len(TARGET_NAMES)).to(device)
-    criterion = nn.BCEWithLogitsLoss()
-    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=1e-4)
 
     history = {
         "train_loss": [],

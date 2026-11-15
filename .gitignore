@@ -224,3 +224,12 @@ __marimo__/
 
 # Downloaded run logs
 /results/
+
+# Confidential medical patient images and attribution visualizations
+*attribution*.png
+attribution*.png
+**/attribution*.png
+data/
+datasets/
+*.pt
+*.pth
