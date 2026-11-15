@@ -219,6 +219,20 @@ ssh "${connection_options[@]}" "$target" "$fetch_command" | \
     tar -xf - -C "$destination" || fetch_status=$?
 if [[ $fetch_status -eq 0 ]]; then
     printf 'Logs saved to %s/\n' "$destination"
+    printf -v fetch_artifacts 'bash -c %q -- %q' \
+        'cd "$1" && if compgen -G "*.png" > /dev/null || compgen -G "*.pt" > /dev/null || compgen -G "*.csv" > /dev/null; then tar -cf - *.png *.pt *.csv 2>/dev/null || true; fi' \
+        "$remote_dir"
+    ssh "${connection_options[@]}" "$target" "$fetch_artifacts" | tar -xf - -C "$destination" 2>/dev/null || true
+    if compgen -G "$destination/*.png" > /dev/null; then
+        cp -f "$destination"/*.png ./ 2>/dev/null || true
+    fi
+    if compgen -G "$destination/*.csv" > /dev/null; then
+        cp -f "$destination"/*.csv ./ 2>/dev/null || true
+    fi
+    if [[ -f "$destination/best_cnn.pt" ]]; then
+        cp -f "$destination/best_cnn.pt" ./best_cnn.pt 2>/dev/null || true
+    fi
+    printf 'Artifacts (*.png, *.csv) saved to %s/ and workspace.\n' "$destination"
 else
     printf 'Log download failed. Remote logs are in %s on %s.\n' "$log_dir" "$target" >&2
 fi
