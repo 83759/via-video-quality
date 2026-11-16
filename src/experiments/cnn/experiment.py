@@ -42,9 +42,11 @@ def build_method(device=None):
     )
 
 
-def run(dataset_config: dict):
+def run(dataset_config: dict, *, method_factory=None, experiment_name="cnn"):
     torch.manual_seed(SEED)
-    method = build_method()
+    if method_factory is None:
+        method_factory = build_method
+    method = method_factory()
     device = method.device
     cpus = int(os.environ.get("SLURM_CPUS_PER_TASK", os.cpu_count() or 4))
     if device.type == "cuda":
@@ -58,7 +60,7 @@ def run(dataset_config: dict):
     train_set, validation_set = split_cases(
         dataset.train, train_ratio=TRAIN_RATIO, seed=SEED
     )
-    output_dir = create_run_dir("cnn")
+    output_dir = create_run_dir(experiment_name)
     save_splits(
         output_dir / "splits.csv",
         train=train_set,
@@ -68,6 +70,8 @@ def run(dataset_config: dict):
     save_settings(
         output_dir / "settings.json",
         {
+            "method": type(method).__name__,
+            "parameter_count": sum(p.numel() for p in method.model.parameters()),
             "image_size": IMAGE_SIZE,
             "batch_size": BATCH_SIZE,
             "num_epochs": NUM_EPOCHS,
