@@ -1,5 +1,6 @@
 """Reusable training and prediction for image classifiers implemented in PyTorch."""
 
+import sys
 from functools import partial
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import torch
 from PIL import Image
 from torch import nn
 from torch.utils.data import DataLoader
+from tqdm import tqdm
 
 from data import TARGET_NAMES
 from methods.base import Predictions
@@ -69,8 +71,17 @@ class TorchMethod:
         total_loss = 0.0
         total_frames = 0
 
-        with torch.set_grad_enabled(training):
-            for batch in loader:
+        with torch.set_grad_enabled(training), tqdm(
+            loader,
+            desc="Training" if training else "Validation",
+            unit="batch",
+            file=sys.stdout,
+            mininterval=0.5,
+            miniters=1,
+            ncols=100,
+            disable=False,
+        ) as progress:
+            for batch in progress:
                 images = batch["image"].to(self.device)
                 targets = batch["target"][:, self.target_indices].to(self.device)
                 if training:
@@ -81,6 +92,9 @@ class TorchMethod:
                     optimizer.step()
                 total_loss += loss.item() * len(images)
                 total_frames += len(images)
+                progress.set_postfix(
+                    loss=f"{total_loss / total_frames:.4f}", refresh=False
+                )
 
         if total_frames == 0:
             raise ValueError("Training and validation loaders must not be empty")
@@ -106,6 +120,7 @@ class TorchMethod:
         best_loss = float("inf")
 
         for epoch in range(1, num_epochs + 1):
+            print(f"Epoch {epoch:02d}/{num_epochs:02d}", flush=True)
             train_loss = self._epoch(train_loader, criterion, optimizer)
             validation_loss = self._epoch(validation_loader, criterion)
             if not np.isfinite(train_loss) or not np.isfinite(validation_loss):
