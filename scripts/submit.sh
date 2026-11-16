@@ -12,7 +12,7 @@ Usage: ./scripts/submit.sh SCRIPT.py --batch FILE.sbatch
        [--remote-dir DIR] [--log-dir DIR] [--results-dir DIR]
        [--python EXECUTABLE] [--env FILE]
 
-Submits the job, streams live output, and downloads its output and error logs.
+Submits the job, streams live output, and downloads logs and job-owned outputs.
 --config uploads a run configuration and passes its path to the Python script.
 -- passes all remaining arguments unchanged to the Python script.
 Cluster resource settings belong in the batch file.
@@ -25,6 +25,8 @@ Log paths are relative to the remote working directory, or absolute.
 Default working directory: /scratch/$SSH_USER/via-video-quality
 Default log directory: /home/$SSH_USER/via-video-quality/logs
 Default local destination: results/<job-id>/
+Each new job runs in a private directory below the remote working directory.
+Its output tree is downloaded intact; reconnect uses the saved job mapping.
 The remote .venv is created and dependencies installed automatically.
 --python selects an existing interpreter instead of the managed environment.
 Only SSH settings are read from .env.
@@ -40,10 +42,31 @@ display_job_output() {
     fi
 
     printf '%s\n' "$submission" > "$submission_path"
+    local job_id="${submission%%;*}"
+    if [[ ! $job_id =~ ^[1-9][0-9]*$ ]]; then
+        printf 'Invalid submission response: %s\n' "$submission" >&2
+        return 1
+    fi
+    mkdir -p -- "$results_dir/$job_id"
+    printf '%s\n' "$job_id" > "$results_dir/$job_id/job-id"
     printf 'Following job %s. Waiting for output...\n' "${submission%%;*}"
     printf '\n----- Live job output -----\n'
     cat
     printf '\n----- End job output -----\n\n'
+}
+
+download_archive() {
+    local command="$1"
+    local archive
+    local status=0
+    archive="$(mktemp "$destination/.download.XXXXXX")" || return
+
+    # Do not overwrite an earlier successful download with an interrupted stream.
+    ssh "${connection_options[@]}" "$target" "$command" > "$archive" &&
+        tar -tf "$archive" > /dev/null &&
+        tar -xf "$archive" -C "$destination" || status=$?
+    rm -f -- "$archive"
+    return "$status"
 }
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -185,6 +208,10 @@ trap 'rm -f -- "$submission_file" "$diagnostics_file"' EXIT
 job_status=0
 if [[ -n $resume_job_id ]]; then
     printf 'Reconnecting to job %s...\n' "$resume_job_id"
+    # Keep the known ID even if reconnect fails before returning any output.
+    printf '%s\n' "$resume_job_id" > "$submission_file"
+    mkdir -p -- "$results_dir/$resume_job_id"
+    printf '%s\n' "$resume_job_id" > "$results_dir/$resume_job_id/job-id"
 else
     printf 'Preparing environment and submitting job...\n'
 fi
@@ -215,26 +242,42 @@ printf -v fetch_command 'tar -C %q -cf - -- %q %q' \
     "$log_dir" "$job_id.out" "$job_id.err"
 printf 'Job %s monitoring ended (exit %s). Downloading logs...\n' "$job_id" "$job_status"
 fetch_status=0
-ssh "${connection_options[@]}" "$target" "$fetch_command" | \
-    tar -xf - -C "$destination" || fetch_status=$?
-if [[ $fetch_status -eq 0 ]]; then
+if download_archive "$fetch_command"; then
     printf 'Logs saved to %s/\n' "$destination"
-    printf -v fetch_artifacts 'bash -c %q -- %q' \
-        'cd "$1" && if compgen -G "*.png" > /dev/null || compgen -G "*.pt" > /dev/null || compgen -G "*.csv" > /dev/null; then tar -cf - *.png *.pt *.csv 2>/dev/null || true; fi' \
-        "$remote_dir"
-    ssh "${connection_options[@]}" "$target" "$fetch_artifacts" | tar -xf - -C "$destination" 2>/dev/null || true
+else
+    fetch_status=$?
+    printf 'Log download failed for job %s.\n' "$job_id" >&2
+fi
+
+printf -v fetch_artifacts 'bash -c %q -- %q %q' \
+    'set -euo pipefail
+     manifest="$1/$2.artifacts"
+     if [[ ! -f $manifest ]]; then
+         printf "No artifact mapping for job %s; shared outputs cannot be attributed safely.\n" "$2" >&2
+         exit 1
+     fi
+     IFS= read -r run_dir < "$manifest"
+     tar -C "$run_dir" -cf - .' \
+    "$log_dir" "$job_id"
+if download_archive "$fetch_artifacts"; then
+    printf 'Job %s outputs saved to %s/ (relative paths preserved).\n' "$job_id" "$destination"
+    # Preserve the existing workspace copies for scripts producing root outputs.
     if compgen -G "$destination/*.png" > /dev/null; then
-        cp -f "$destination"/*.png ./ 2>/dev/null || true
+        cp -f "$destination"/*.png ./ || fetch_status=$?
     fi
     if compgen -G "$destination/*.csv" > /dev/null; then
-        cp -f "$destination"/*.csv ./ 2>/dev/null || true
+        cp -f "$destination"/*.csv ./ || fetch_status=$?
     fi
     if [[ -f "$destination/best_cnn.pt" ]]; then
-        cp -f "$destination/best_cnn.pt" ./best_cnn.pt 2>/dev/null || true
+        cp -f "$destination/best_cnn.pt" ./best_cnn.pt || fetch_status=$?
     fi
-    printf 'Artifacts (*.png, *.csv) saved to %s/ and workspace.\n' "$destination"
 else
-    printf 'Log download failed. Remote logs are in %s on %s.\n' "$log_dir" "$target" >&2
+    fetch_status=$?
+    printf 'Artifact download failed for job %s.\n' "$job_id" >&2
+fi
+if [[ $fetch_status -ne 0 ]]; then
+    printf 'Job ID retained in %s/job-id. Retry with --resume %s and the same --env, --remote-dir, --log-dir and --results-dir options.\n' \
+        "$destination" "$job_id" >&2
 fi
 if [[ $job_status -ne 0 ]]; then exit "$job_status"; fi
 exit "$fetch_status"

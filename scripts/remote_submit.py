@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from contextlib import ExitStack
 from pathlib import Path
@@ -199,6 +200,14 @@ def main() -> int:
 
     if not python_bin:
         python_bin = str(prepare_environment(work_dir))
+    elif "/" in python_bin or "\\" in python_bin:
+        python_bin = str(Path(python_bin).expanduser().resolve())
+
+    # A private cwd isolates both nested experiment bundles and legacy outputs.
+    # Persist its exact location by job ID so reconnect never guesses ownership.
+    runs_dir = work_dir / "runs"
+    runs_dir.mkdir(exist_ok=True)
+    run_dir = Path(tempfile.mkdtemp(prefix="run-", dir=runs_dir))
 
     job_command = [
         str(work_dir / batch_name),
@@ -215,7 +224,7 @@ def main() -> int:
         "sbatch",
         "--parsable",
         "--wait",
-        f"--chdir={work_dir}",
+        f"--chdir={run_dir}",
         f"--output={log_dir}/%j.out",
         f"--error={log_dir}/%j.err",
         *job_command,
@@ -235,6 +244,10 @@ def main() -> int:
 
             sys.stdout.buffer.write(submission)
             sys.stdout.buffer.flush()
+
+            (log_dir / f"{job_id}.artifacts").write_text(
+                str(run_dir) + "\n", encoding="utf-8"
+            )
 
             log_paths = [log_dir / f"{job_id}.out", log_dir / f"{job_id}.err"]
             return stream_logs(process.poll, log_paths)
