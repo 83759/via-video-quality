@@ -38,8 +38,11 @@ choices; do not add a new configuration framework for routine parameters.
   `testing.evaluate` for validation and `testing.test(method, dataset, ...)` for
   final evaluation on `dataset.test`. Do not use test results for grid search or
   threshold selection.
-- The baseline and branched CNN experiments share the training recipe in
-  `src/experiments/cnn/experiment.py`. It restores the best validation checkpoint
+- Each runnable experiment owns its architecture choice and parameter values;
+  experiments must not import other runnable experiments to reuse their settings
+  or training procedure. Shared procedures belong in neutral helper modules.
+- The baseline and branched CNN experiments supply their own settings to
+  `src/experiments/cnn_training.py`. It restores the best validation checkpoint
   and chooses per-label thresholds maximizing validation F1 before calling the
   common test pipeline. Thresholds are saved in the checkpoint and recorded in
   `thresholds.json`; labels missing either validation class retain their initial

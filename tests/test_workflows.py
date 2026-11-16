@@ -270,6 +270,7 @@ class WorkflowTests(unittest.TestCase):
         np.testing.assert_allclose(restored.predict(images).scores, expected.scores)
 
     def test_cnn_releases_training_workers_before_testing(self):
+        from experiments import cnn_training
         from experiments.cnn import experiment
 
         existing_workers = {child.pid for child in multiprocessing.active_children()}
@@ -286,10 +287,10 @@ class WorkflowTests(unittest.TestCase):
                 patch.object(experiment, "build_method", side_effect=self.cnn)
             )
             stack.enter_context(
-                patch.object(experiment, "create_run_dir", return_value=self.root)
+                patch.object(cnn_training, "create_run_dir", return_value=self.root)
             )
             test_call = stack.enter_context(
-                patch.object(experiment, "test", side_effect=check_workers_and_test)
+                patch.object(cnn_training, "test", side_effect=check_workers_and_test)
             )
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             _, history, result = experiment.run({"root": self.root})
@@ -328,8 +329,7 @@ class WorkflowTests(unittest.TestCase):
         torch.testing.assert_close(model(images), expected)
 
     def test_branched_experiment_trains_saves_and_tests_shared_holdout(self):
-        from experiments import branched_cnn
-        from experiments.cnn import experiment
+        from experiments import branched_cnn, cnn_training
 
         output = self.root / "branched_run"
         output.mkdir()
@@ -337,7 +337,7 @@ class WorkflowTests(unittest.TestCase):
             stack.enter_context(patch.dict("os.environ", SLURM_CPUS_PER_TASK="2"))
             stack.enter_context(
                 patch.multiple(
-                    experiment,
+                    branched_cnn,
                     IMAGE_SIZE=(16, 16),
                     NUM_EPOCHS=1,
                     BATCH_SIZE=2,
@@ -345,7 +345,7 @@ class WorkflowTests(unittest.TestCase):
                 )
             )
             create_run = stack.enter_context(
-                patch.object(experiment, "create_run_dir", return_value=output)
+                patch.object(cnn_training, "create_run_dir", return_value=output)
             )
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             method, history, result = branched_cnn.run({"root": self.root})
@@ -371,7 +371,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(threshold_record["roi"]["selection"], "single_class_fallback")
 
         train, validation = split_cases(
-            dataset.train, train_ratio=experiment.TRAIN_RATIO, seed=experiment.SEED
+            dataset.train, train_ratio=branched_cnn.TRAIN_RATIO, seed=branched_cnn.SEED
         )
         for name, expected in (("train", train), ("validation", validation)):
             saved = load_split(dataset, output / "splits.csv", name)
