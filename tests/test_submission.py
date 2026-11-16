@@ -1,0 +1,216 @@
+"""Job mappings and result downloads without SSH or a Slurm installation."""
+
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from experiments.common import create_run_dir
+
+
+REPOSITORY = Path(__file__).resolve().parents[1]
+
+
+class SubmissionTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.remote = self.root / "remote work"
+        self.remote.mkdir()
+        self.previous_directory = Path.cwd()
+        os.chdir(self.remote)
+
+    def tearDown(self):
+        os.chdir(self.previous_directory)
+        self.temporary.cleanup()
+
+    def create_run(self, job_id="314", experiment="cnn"):
+        with patch.dict(os.environ, SLURM_JOB_ID=job_id):
+            with contextlib.redirect_stdout(io.StringIO()):
+                run = create_run_dir(experiment)
+        (run / "test").mkdir()
+        (run / "test" / "plot.png").write_bytes(b"plot")
+        (run / "test" / "metrics.csv").write_text("label,f1\nblood,0.5\n")
+        (run / "settings.json").write_text('{"epochs": 5}\n')
+        (run / "best_cnn.pt").write_bytes(b"checkpoint")
+        return run
+
+    def archive(self, job_id="314"):
+        return subprocess.run(
+            [
+                sys.executable,
+                str(REPOSITORY / "scripts" / "remote_submit.py"),
+                "--download-results",
+                str(self.remote),
+                job_id,
+            ],
+            capture_output=True,
+            check=False,
+        )
+
+    def test_mapping_records_multiple_runs_and_archive_excludes_other_jobs(self):
+        runs = [self.create_run(), self.create_run(experiment="branched_cnn")]
+        other = self.create_run(job_id="315")
+        (self.remote / "stale.png").write_bytes(b"old result")
+        manifest = json.loads(Path("results/jobs/314.json").read_text())
+        self.assertEqual(manifest["job_id"], "314")
+        self.assertEqual(
+            manifest["run_dirs"],
+            [run.relative_to("results").as_posix() for run in runs],
+        )
+
+        result = self.archive()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with tarfile.open(fileobj=io.BytesIO(result.stdout)) as archive:
+            self.assertEqual(json.load(archive.extractfile("job.json")), manifest)
+            for run in runs:
+                relative = run.relative_to("results")
+                for name in (
+                    "test/plot.png",
+                    "test/metrics.csv",
+                    "settings.json",
+                    "best_cnn.pt",
+                ):
+                    self.assertEqual(
+                        archive.extractfile(str(relative / name)).read(),
+                        (run / name).read_bytes(),
+                    )
+            self.assertNotIn(str(other.relative_to("results")), archive.getnames())
+            self.assertNotIn("stale.png", archive.getnames())
+
+    def test_local_runs_do_not_create_a_job_mapping(self):
+        with patch.dict(os.environ, clear=True):
+            with contextlib.redirect_stdout(io.StringIO()):
+                run = create_run_dir("cnn")
+        self.assertTrue(run.is_dir())
+        self.assertFalse(Path("results/jobs").exists())
+
+    def test_job_without_mapping_returns_empty_archive_and_explanation(self):
+        self.create_run(job_id="315")
+        result = self.archive()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(b"No experiment mapping for job 314", result.stderr)
+        with tarfile.open(fileobj=io.BytesIO(result.stdout)) as archive:
+            self.assertEqual(archive.getnames(), [])
+
+    def test_invalid_or_missing_mapped_directory_fails(self):
+        run = self.create_run()
+        manifest_path = Path("results/jobs/314.json")
+        for name in ("../outside", "/tmp/outside", "experiments/cnn/missing"):
+            with self.subTest(name=name):
+                manifest_path.write_text(
+                    json.dumps({"job_id": "314", "run_dirs": [name]})
+                )
+                result = self.archive()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, b"")
+        self.assertTrue(run.is_dir())
+
+    def setup_submission(self):
+        self.binary_dir = self.root / "bin"
+        self.binary_dir.mkdir()
+        self.install_command("ssh", "fake_ssh.py")
+        self.install_command("sbatch", "fake_sbatch.py")
+
+        self.config = self.root / "ssh.env"
+        self.config.write_text("SSH_HOST=fixture\nSSH_USER=fixture\nSSH_PORT=22\n")
+        self.logs = self.root / "remote logs"
+        self.logs.mkdir()
+        (self.logs / "314.out").write_text("training output\n")
+        (self.logs / "314.err").write_text("")
+        self.destination = self.root / "downloaded results" / "314"
+        self.environment = dict(
+            os.environ,
+            PATH=f"{self.binary_dir}{os.pathsep}{os.environ['PATH']}",
+            PYTHONPATH=str(REPOSITORY / "src"),
+        )
+
+    def install_command(self, name, fixture):
+        source = REPOSITORY / "tests" / "fixtures" / fixture
+        executable = self.binary_dir / name
+        executable.write_text(f"#!{sys.executable}\n" + source.read_text())
+        executable.chmod(0o755)
+
+    def run_submission(self, *arguments, job_status=0):
+        command = [
+            "bash",
+            str(REPOSITORY / "scripts" / "submit.sh"),
+            *arguments,
+            "--env",
+            str(self.config),
+            "--remote-dir",
+            str(self.remote),
+            "--log-dir",
+            str(self.logs),
+            "--results-dir",
+            str(self.destination.parent),
+            "--python",
+            sys.executable,
+        ]
+        return subprocess.run(
+            command,
+            env=dict(self.environment, FIXTURE_JOB_STATUS=str(job_status)),
+            capture_output=True,
+            text=True,
+        )
+
+    def test_resume_downloads_results_and_can_repeat_after_job_failure(self):
+        run = self.create_run()
+        self.setup_submission()
+        for status in (1, 0):
+            with self.subTest(job_status=status):
+                result = self.run_submission("--resume", "314", job_status=status)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(
+                    (self.destination / "314.out").read_text(), "training output\n"
+                )
+                manifest = json.loads((self.destination / "job.json").read_text())
+                downloaded = self.destination / manifest["run_dirs"][0]
+                self.assertEqual(
+                    (downloaded / "best_cnn.pt").read_bytes(), b"checkpoint"
+                )
+                self.assertEqual((downloaded / "test/plot.png").read_bytes(), b"plot")
+        self.assertFalse((self.remote / "best_cnn.pt").exists())
+        self.assertTrue(run.is_dir())
+
+    def test_download_failure_is_not_reported_as_success(self):
+        self.create_run()
+        Path("results/jobs/314.json").write_text(
+            json.dumps({"job_id": "314", "run_dirs": ["experiments/cnn/missing"]})
+        )
+        self.setup_submission()
+        result = self.run_submission("--resume", "314")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Experiment result download failed", result.stderr)
+        self.assertTrue((self.destination / "314.out").is_file())
+
+    def test_submission_downloads_the_registered_run(self):
+        self.setup_submission()
+        source = self.root / "source"
+        source.mkdir()
+        entry = source / "experiment.py"
+        entry.write_text(
+            "from experiments.common import create_run_dir\n"
+            "output = create_run_dir('fixture')\n"
+            "(output / 'report.html').write_text('experiment report')\n"
+        )
+        batch = self.root / "fixture.sbatch"
+        batch.write_text('#!/usr/bin/env bash\nexec "$@"\n')
+        result = self.run_submission(str(entry), "--batch", str(batch))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        manifest = json.loads((self.destination / "job.json").read_text())
+        self.assertEqual(manifest["job_id"], "314")
+        downloaded = self.destination / manifest["run_dirs"][0]
+        self.assertEqual((downloaded / "report.html").read_text(), "experiment report")
+        self.assertIn("Experiment results:", (self.destination / "314.out").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()

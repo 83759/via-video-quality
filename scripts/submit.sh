@@ -12,11 +12,12 @@ Usage: ./scripts/submit.sh SCRIPT.py --batch FILE.sbatch
        [--remote-dir DIR] [--log-dir DIR] [--results-dir DIR]
        [--python EXECUTABLE] [--env FILE]
 
-Submits the job, streams live output, and downloads its output and error logs.
+Submits the job, streams live output, and downloads logs and experiment results.
 --config uploads a run configuration and passes its path to the Python script.
 -- passes all remaining arguments unchanged to the Python script.
 Cluster resource settings belong in the batch file.
 --resume reconnects to an existing job, replays its logs, and follows new output.
+Submission and resume download runs listed in results/jobs/<job-id>.json.
 Use the same --remote-dir and --log-dir overrides as the original submission.
 Local script and batch paths are relative to your current directory.
 Python files under the selected script's directory are uploaded together.
@@ -25,6 +26,7 @@ Log paths are relative to the remote working directory, or absolute.
 Default working directory: /scratch/$SSH_USER/via-video-quality
 Default log directory: /home/$SSH_USER/via-video-quality/logs
 Default local destination: results/<job-id>/
+The destination contains logs, job.json, and experiments/<name>/<timestamp>/.
 The remote .venv is created and dependencies installed automatically.
 --python selects an existing interpreter instead of the managed environment.
 Only SSH settings are read from .env.
@@ -202,7 +204,9 @@ if [[ ! $job_id =~ ^[0-9]+$ ]]; then
 fi
 
 log_dir="$remote_log_dir"
-if [[ $log_dir != /* ]]; then log_dir="${remote_dir%/}/$log_dir"; fi
+if [[ $log_dir != /* ]]; then
+    log_dir="${remote_dir%/}/$log_dir"
+fi
 destination="$results_dir/$job_id"
 mkdir -p -- "$destination"
 if [[ -n $resume_job_id ]]; then
@@ -211,30 +215,33 @@ else
     cp -- "$diagnostics_file" "$destination/submission.log"
 fi
 
-printf -v fetch_command 'tar -C %q -cf - -- %q %q' \
+printf -v download_logs_command 'tar -C %q -cf - -- %q %q' \
     "$log_dir" "$job_id.out" "$job_id.err"
 printf 'Job %s monitoring ended (exit %s). Downloading logs...\n' "$job_id" "$job_status"
-fetch_status=0
-ssh "${connection_options[@]}" "$target" "$fetch_command" | \
-    tar -xf - -C "$destination" || fetch_status=$?
-if [[ $fetch_status -eq 0 ]]; then
+logs_status=0
+ssh "${connection_options[@]}" "$target" "$download_logs_command" | \
+    tar -xf - -C "$destination" || logs_status=$?
+if [[ $logs_status -eq 0 ]]; then
     printf 'Logs saved to %s/\n' "$destination"
-    printf -v fetch_artifacts 'bash -c %q -- %q' \
-        'cd "$1" && if compgen -G "*.png" > /dev/null || compgen -G "*.pt" > /dev/null || compgen -G "*.csv" > /dev/null; then tar -cf - *.png *.pt *.csv 2>/dev/null || true; fi' \
-        "$remote_dir"
-    ssh "${connection_options[@]}" "$target" "$fetch_artifacts" | tar -xf - -C "$destination" 2>/dev/null || true
-    if compgen -G "$destination/*.png" > /dev/null; then
-        cp -f "$destination"/*.png ./ 2>/dev/null || true
-    fi
-    if compgen -G "$destination/*.csv" > /dev/null; then
-        cp -f "$destination"/*.csv ./ 2>/dev/null || true
-    fi
-    if [[ -f "$destination/best_cnn.pt" ]]; then
-        cp -f "$destination/best_cnn.pt" ./best_cnn.pt 2>/dev/null || true
-    fi
-    printf 'Artifacts (*.png, *.csv) saved to %s/ and workspace.\n' "$destination"
 else
     printf 'Log download failed. Remote logs are in %s on %s.\n' "$log_dir" "$target" >&2
 fi
-if [[ $job_status -ne 0 ]]; then exit "$job_status"; fi
-exit "$fetch_status"
+
+printf 'Downloading experiment results for job %s...\n' "$job_id"
+printf -v download_results_command '%q - --download-results %q %q' \
+    "${python_bin:-python3}" "$remote_dir" "$job_id"
+results_status=0
+ssh "${connection_options[@]}" "$target" "$download_results_command" \
+    < "$script_dir/remote_submit.py" | tar -xf - -C "$destination" || results_status=$?
+if [[ $results_status -eq 0 ]]; then
+    printf 'Downloads saved to %s/\n' "$destination"
+else
+    printf 'Experiment result download failed; retry with --resume %s.\n' "$job_id" >&2
+fi
+if [[ $job_status -ne 0 ]]; then
+    exit "$job_status"
+fi
+if [[ $logs_status -ne 0 ]]; then
+    exit "$logs_status"
+fi
+exit "$results_status"

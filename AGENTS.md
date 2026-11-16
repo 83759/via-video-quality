@@ -45,6 +45,17 @@ choices; do not add a new configuration framework for routine parameters.
 - Save settings and video assignments with each run. `settings.json` is a run
   record, not an input configuration. New output files belong under `results/`;
   `src/experiments/cnn/versions/` contains historical results.
+- Always create experiment directories through `create_run_dir`. Under Slurm it
+  registers each run in `results/jobs/<job-id>.json` as soon as the directory
+  exists, so failed jobs can still yield partial results. The manifest contains
+  `job_id` and `run_dirs`, with paths relative to the remote `results/` directory.
+  One job can register multiple experiment runs.
+- Submission and resume download that manifest as `results/<job-id>/job.json`
+  and its complete run directories as
+  `results/<job-id>/experiments/<name>/<timestamp>/`, alongside the job logs.
+  `--results-dir` changes the local parent directory. Files stay inside their run
+  directories; do not copy plots or checkpoints into the repository root.
+  Jobs without a manifest download logs only and report the missing mapping.
 
 ## Adding and running an experiment
 

@@ -2,14 +2,16 @@
 
 import fcntl
 import hashlib
+import json
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
 from contextlib import ExitStack
 from pathlib import Path
-from typing import Callable, Optional
+from typing import BinaryIO, Callable, Optional
 
 
 JOB_POLL_INTERVAL = 15.0
@@ -166,7 +168,59 @@ def stream_logs(
             time.sleep(0.2)
 
 
+def job_result_paths(results_dir: Path, job_id: str) -> list[tuple[Path, str]]:
+    """Resolve and validate all source paths before starting the archive stream."""
+    if not job_id.isascii() or not job_id.isdigit() or int(job_id) < 1:
+        raise ValueError("Job ID must be a positive integer")
+
+    manifest_path = results_dir / "jobs" / f"{job_id}.json"
+    if not manifest_path.is_file():
+        print(
+            f"No experiment mapping for job {job_id}; no experiment results downloaded. "
+            "The job may predate mapping support or have failed before creating a run.",
+            file=sys.stderr,
+        )
+        return []
+
+    manifest = json.loads(manifest_path.read_text())
+    if manifest["job_id"] != job_id:
+        raise ValueError("Experiment mapping does not match the requested job")
+
+    paths = [(manifest_path, "job.json")]
+    experiments_dir = (results_dir / "experiments").resolve()
+    for name in manifest["run_dirs"]:
+        relative_path = Path(name)
+        if (
+            relative_path.is_absolute()
+            or ".." in relative_path.parts
+            or len(relative_path.parts) != 3
+            or relative_path.parts[0] != "experiments"
+        ):
+            raise ValueError(f"Invalid experiment directory in mapping: {name}")
+
+        run_dir = results_dir / relative_path
+        run_dir.resolve().relative_to(experiments_dir)
+        if not run_dir.is_dir():
+            raise FileNotFoundError(f"Experiment directory is missing: {run_dir}")
+        paths.append((run_dir, relative_path.as_posix()))
+    return paths
+
+
+def write_results_archive(work_dir: Path, job_id: str, output: BinaryIO) -> None:
+    """Archive only this job's registered runs, preserving their directory layout."""
+    results_dir = work_dir.expanduser().resolve() / "results"
+    paths = job_result_paths(results_dir, job_id)
+    with tarfile.open(fileobj=output, mode="w|") as archive:
+        for source_path, archive_path in paths:
+            archive.add(source_path, arcname=archive_path)
+
+
 def main() -> int:
+    if sys.argv[1:2] == ["--download-results"]:
+        remote_dir, job_id = sys.argv[2:4]
+        write_results_archive(Path(remote_dir), job_id, sys.stdout.buffer)
+        return 0
+
     if sys.argv[1:2] == ["--resume"]:
         remote_dir, remote_log_dir, job_id = sys.argv[2:5]
         if not job_id.isascii() or not job_id.isdigit() or int(job_id) < 1:
