@@ -1,35 +1,19 @@
-"""Run methods with the configured dataset."""
+"""Run an experiment with the configured dataset."""
 
 import argparse
-import json
+from importlib import import_module
 from pathlib import Path
 
+from configuration import load_config
 
-def load_config(config_path: Path) -> dict:
-    config_path = config_path.expanduser().resolve()
 
-    with config_path.open(encoding="utf-8") as config_file:
-        config = json.load(config_file)
-
-    if not isinstance(config, dict) or not isinstance(config.get("dataset"), dict):
-        raise ValueError("Config must contain a dataset object with a root path")
-
-    root = config["dataset"].get("root")
-    if not isinstance(root, str) or not root.strip():
-        raise ValueError("dataset.root must be a non-empty path string")
-
-    dataset_root = Path(root).expanduser()
-
-    if not dataset_root.is_absolute():
-        dataset_root = config_path.parent / dataset_root
-
-    dataset_root = dataset_root.resolve()
-
-    if not dataset_root.is_dir():
-        raise ValueError(f"Dataset directory does not exist: {dataset_root}")
-
-    config["dataset"]["root"] = dataset_root
-    return config
+EXPERIMENTS = {
+    "cnn": "experiments.cnn.experiment",
+    "laplacian": "experiments.laplacian",
+    "dummy": "experiments.dummy",
+    "cnn_evaluate": "experiments.cnn.evaluate",
+    "cnn_explain": "experiments.cnn.explain",
+}
 
 
 def main() -> None:
@@ -38,31 +22,32 @@ def main() -> None:
         "--config",
         type=Path,
         default=Path("config.json"),
-        help="Run configuration file (default: config.json)",
+        help="Dataset path configuration (default: config.json)",
     )
     parser.add_argument(
+        "--experiment",
         "--method",
-        type=str,
+        dest="experiment",
         default="cnn",
-        choices=["dummy", "cnn", "laplacian"],
-        help="Method to execute (default: cnn)",
+        choices=EXPERIMENTS,
+        help="Experiment to execute; --method is a compatibility alias",
+    )
+    parser.add_argument(
+        "--checkpoint",
+        type=Path,
+        help="Existing checkpoint for cnn_evaluate or cnn_explain",
     )
     args = parser.parse_args()
 
     try:
         config = load_config(args.config)
-        selected_method = config.get("method", args.method)
-
-        if selected_method == "dummy":
-            from methods.dummy.method import run
-        elif selected_method == "cnn":
-            from methods.cnn.method import run
-        elif selected_method == "laplacian":
-            from methods.laplacian.method import run
-        else:
-            raise ValueError(f"Unknown method: {selected_method}")
-
-        run(config["dataset"])
+        if args.checkpoint and args.experiment not in ("cnn_evaluate", "cnn_explain"):
+            raise ValueError("--checkpoint is only used by checkpoint experiments")
+        experiment = import_module(EXPERIMENTS[args.experiment])
+        options = {}
+        if args.checkpoint is not None:
+            options["checkpoint_path"] = args.checkpoint
+        experiment.run(config["dataset"], **options)
     except (OSError, TypeError, ValueError) as error:
         parser.error(str(error))
 

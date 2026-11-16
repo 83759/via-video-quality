@@ -6,12 +6,68 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
+import numpy as np
 import torch
 from PIL import Image
-from torch.utils.data import Dataset
+from torch.utils.data import Dataset, Subset
 
 
 TARGET_NAMES = ("blurry", "roi", "reflections", "blood", "occlusion")
+TEST_FRACTION = 0.15
+TEST_SEED = 42
+SPLIT_CANDIDATES = 1024
+
+
+def select_test_cases(case_ids, frame_counts, positive_counts) -> set[str]:
+    """Choose whole videos using annotation balance, never model predictions.
+
+    Match frame prevalence and video presence for both classes of every label.
+    Rare labels receive equal weight; prioritize keeping both classes in both
+    partitions when they occur in at least two videos. Fixed candidates followed
+    by improving video swaps make the result deterministic for these annotations.
+    """
+    order = np.argsort(case_ids)
+    cases = np.asarray(case_ids)[order]
+    frames = np.asarray(frame_counts)[order, None]
+    positives = np.asarray(positive_counts)[order]
+    if len(cases) < 2:
+        raise ValueError("At least two videos are required for a train/test split")
+    test_size = max(1, round(TEST_FRACTION * len(cases)))
+    features = np.column_stack((frames, positives, positives > 0, positives < frames))
+    totals = features.sum(axis=0)
+    target = totals * TEST_FRACTION
+    scale = np.maximum(target, 1)
+    presence_start = 1 + positives.shape[1]
+    presence_totals = totals[presence_start:]
+
+    def imbalance(counts):
+        error = np.square((counts - target) / scale).mean(axis=-1)
+        presence = counts[..., presence_start:]
+        missing = (presence == 0) | (presence == presence_totals)
+        missing &= presence_totals >= 2
+        return error + 1000 * missing.sum(axis=-1)
+
+    rng = np.random.default_rng(TEST_SEED)
+    candidates = np.array(
+        [
+            rng.choice(len(cases), test_size, replace=False)
+            for _ in range(SPLIT_CANDIDATES)
+        ]
+    )
+    scores = imbalance(features[candidates].sum(axis=1))
+    selected = candidates[scores.argmin()].copy()
+
+    while True:
+        remaining = np.setdiff1d(np.arange(len(cases)), selected)
+        counts = features[selected].sum(axis=0)
+        swaps = counts - features[selected, None, :] + features[remaining]
+        scores = imbalance(swaps)
+        remove, add = np.unravel_index(scores.argmin(), scores.shape)
+        if scores[remove, add] >= imbalance(counts) - 1e-12:
+            break
+        selected[remove] = remaining[add]
+
+    return set(cases[selected])
 
 
 @dataclass(frozen=True)
@@ -29,6 +85,8 @@ class CervixQualityDataset(Dataset):
     adapts each image to the caller's model or preprocessing pipeline.
     The target order is TARGET_NAMES. In particular, roi=1 means ROI absent.
     Only frames listed in the annotation CSV are included.
+    train and test contain disjoint videos: 85% for experiment development and
+    15% for shared testing. Membership depends only on annotations and TEST_SEED.
     """
 
     target_names = TARGET_NAMES
@@ -55,6 +113,23 @@ class CervixQualityDataset(Dataset):
             [sample.targets for sample in self.samples],
             dtype=torch.float32,
         )
+        cases, case_indices = np.unique(
+            [sample.case_id for sample in self.samples], return_inverse=True
+        )
+        frame_counts = np.bincount(case_indices)
+        positive_counts = np.zeros((len(cases), len(TARGET_NAMES)))
+        np.add.at(positive_counts, case_indices, self.targets.numpy())
+        test_cases = select_test_cases(cases, frame_counts, positive_counts)
+        test_indices = [
+            i for i, sample in enumerate(self.samples) if sample.case_id in test_cases
+        ]
+        train_indices = [
+            i
+            for i, sample in enumerate(self.samples)
+            if sample.case_id not in test_cases
+        ]
+        self.train = Subset(self, train_indices)
+        self.test = Subset(self, test_indices)
 
     def _read_annotations(self) -> list[FrameAnnotation]:
         samples = []

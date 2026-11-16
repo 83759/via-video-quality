@@ -1,19 +1,6 @@
-"""CNN method for multi-label defect classification."""
+"""CNN architecture and its train/predict interface."""
 
-from .method import (
-    SimpleCNN,
-    evaluate,
-    preprocess,
-    run,
-    split_cases,
-    train_epoch,
-)
+from .method import CNNMethod
+from .model import SimpleCNN
 
-__all__ = [
-    "SimpleCNN",
-    "evaluate",
-    "preprocess",
-    "run",
-    "split_cases",
-    "train_epoch",
-]
+__all__ = ["CNNMethod", "SimpleCNN"]

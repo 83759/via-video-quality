@@ -1,0 +1,110 @@
+"""Optional experiment helpers; split policies remain choices of each experiment."""
+
+import csv
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+from torch.utils.data import Subset
+
+from data import CervixQualityDataset
+
+
+def load_dataset(dataset_config, transform=None):
+    return CervixQualityDataset(
+        root=dataset_config["root"],
+        annotations_file=dataset_config.get(
+            "annotations_file", "annotations_frames.csv"
+        ),
+        transform=transform,
+    )
+
+
+def case_ids(dataset) -> list[str]:
+    if isinstance(dataset, Subset):
+        parent_cases = case_ids(dataset.dataset)
+        return [parent_cases[index] for index in dataset.indices]
+    return [sample.case_id for sample in dataset.samples]
+
+
+def targets(dataset):
+    if isinstance(dataset, Subset):
+        return targets(dataset.dataset)[dataset.indices]
+    return dataset.targets
+
+
+def split_cases(dataset, *, train_ratio: float, seed: int):
+    """Split the supplied development data, keeping whole videos together."""
+    if not 0 < train_ratio < 1:
+        raise ValueError("train_ratio must be between 0 and 1")
+    sample_cases = case_ids(dataset)
+    cases = sorted(set(sample_cases))
+    np.random.default_rng(seed).shuffle(cases)
+    cutoff = int(train_ratio * len(cases))
+    if not 0 < cutoff < len(cases):
+        raise ValueError("The split must contain at least one case on each side")
+    train_cases = set(cases[:cutoff])
+    train_indices = [i for i, case in enumerate(sample_cases) if case in train_cases]
+    validation_indices = [
+        i for i, case in enumerate(sample_cases) if case not in train_cases
+    ]
+    return Subset(dataset, train_indices), Subset(dataset, validation_indices)
+
+
+def create_run_dir(experiment: str) -> Path:
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    path = Path("results") / "experiments" / experiment / timestamp
+    path.mkdir(parents=True, exist_ok=False)
+    return path
+
+
+def load_split(dataset, path: Path, split_name: str):
+    """Load an experiment's saved case assignments for checkpoint analysis."""
+    with path.open(encoding="utf-8", newline="") as source:
+        rows = list(csv.DictReader(source))
+    assignments = {row["case_id"]: row["split"] for row in rows}
+    if len(assignments) != len(rows):
+        raise ValueError("Split file contains duplicate case assignments")
+    sample_cases = case_ids(dataset)
+    if set(assignments) != set(sample_cases):
+        raise ValueError("Split cases do not match the supplied dataset")
+    indices = [
+        i for i, case in enumerate(sample_cases) if assignments[case] == split_name
+    ]
+    if not indices:
+        raise ValueError(f"Split {split_name} is empty or missing")
+    return Subset(dataset, indices)
+
+
+def check_checkpoint_split(dataset, checkpoint_path: Path) -> Path:
+    """Reject old or incompatible checkpoints before reporting held-out results."""
+    path = checkpoint_path.parent / "splits.csv"
+    if not path.is_file():
+        raise ValueError(
+            "Checkpoint has no splits.csv; retrain with the shared test split"
+        )
+    saved_test = load_split(dataset, path, "test")
+    if set(case_ids(saved_test)) != set(case_ids(dataset.test)):
+        raise ValueError(
+            "Checkpoint used a different test split; retrain on the current training set"
+        )
+    return path
+
+
+def save_settings(path: Path, settings: dict) -> None:
+    """Record choices made in Python; this file is an output, not configuration."""
+    path.write_text(json.dumps(settings, indent=2, default=str) + "\n")
+
+
+def save_splits(path: Path, **datasets) -> None:
+    assignments = {}
+    for split, dataset in datasets.items():
+        for case in set(case_ids(dataset)):
+            if case in assignments:
+                raise ValueError(f"Case {case} occurs in multiple splits")
+            assignments[case] = split
+    with path.open("w", newline="", encoding="utf-8") as output:
+        writer = csv.writer(output)
+        writer.writerow(["case_id", "split"])
+        writer.writerows(sorted(assignments.items()))
