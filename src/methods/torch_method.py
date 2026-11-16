@@ -31,8 +31,6 @@ class TorchMethod:
     ) -> None:
         if not target_names or len(set(target_names)) != len(target_names):
             raise ValueError("Method targets must be non-empty and unique")
-        if not 0 <= threshold <= 1:
-            raise ValueError("Probability threshold must be between 0 and 1")
         self.target_indices = [TARGET_NAMES.index(name) for name in target_names]
         self.target_names = target_names
         self.image_size = image_size
@@ -41,6 +39,22 @@ class TorchMethod:
         self.threshold = threshold
         self.device = device
         self.model = model.to(device)
+
+    @property
+    def threshold(self):
+        return self._threshold
+
+    @threshold.setter
+    def threshold(self, value):
+        thresholds = np.asarray(value, dtype=float)
+        if thresholds.shape not in ((), (len(self.target_names),)):
+            raise ValueError("Provide one threshold or one per method target")
+        if (
+            not np.isfinite(thresholds).all()
+            or ((thresholds < 0) | (thresholds > 1)).any()
+        ):
+            raise ValueError("Probability thresholds must be between 0 and 1")
+        self._threshold = thresholds.tolist()
 
     @torch.inference_mode()
     def predict(self, images: torch.Tensor) -> Predictions:

@@ -14,6 +14,7 @@ from experiments.common import (
     split_cases,
     targets,
 )
+from experiments.thresholds import tune_thresholds
 from methods.cnn import CNNMethod
 from testing import test
 
@@ -79,7 +80,8 @@ def run(dataset_config: dict, *, method_factory=None, experiment_name="cnn"):
             "weight_decay": WEIGHT_DECAY,
             "class_weight_power": CLASS_WEIGHT_POWER,
             "dropout": DROPOUT,
-            "threshold": PREDICTION_THRESHOLD,
+            "initial_threshold": PREDICTION_THRESHOLD,
+            "threshold_selection": "per_label_validation_f1",
             "train_ratio": TRAIN_RATIO,
             "seed": SEED,
         },
@@ -109,8 +111,12 @@ def run(dataset_config: dict, *, method_factory=None, experiment_name="cnn"):
         num_epochs=NUM_EPOCHS,
         checkpoint_path=output_dir / "best_cnn.pt",
     )
-    # Release persistent worker pools before testing starts its own loader.
-    del train_loader, validation_loader
+    del train_loader
+    threshold_selection = tune_thresholds(method, validation_loader)
+    # Release persistent workers before testing starts its own loader.
+    del validation_loader
+    method.save(output_dir / "best_cnn.pt")
+    save_settings(output_dir / "thresholds.json", threshold_selection)
     save_settings(output_dir / "history.json", history)
     result = test(
         method,

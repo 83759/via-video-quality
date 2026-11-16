@@ -362,6 +362,13 @@ class WorkflowTests(unittest.TestCase):
         restored.load(checkpoint)
         images = next(iter(DataLoader(dataset.test, batch_size=2)))["image"]
         np.testing.assert_allclose(restored.predict(images).scores, result.scores)
+        np.testing.assert_array_equal(
+            restored.predict(images).labels, result.predictions
+        )
+        self.assertEqual(restored.threshold, method.threshold)
+        threshold_record = json.loads((output / "thresholds.json").read_text())
+        self.assertEqual(set(threshold_record), set(TARGET_NAMES))
+        self.assertEqual(threshold_record["roi"]["selection"], "single_class_fallback")
 
         train, validation = split_cases(
             dataset.train, train_ratio=experiment.TRAIN_RATIO, seed=experiment.SEED

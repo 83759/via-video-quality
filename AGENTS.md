@@ -40,7 +40,10 @@ choices; do not add a new configuration framework for routine parameters.
   threshold selection.
 - The baseline and branched CNN experiments share the training recipe in
   `src/experiments/cnn/experiment.py`. It restores the best validation checkpoint
-  and then calls the common test pipeline. Release persistent training and
+  and chooses per-label thresholds maximizing validation F1 before calling the
+  common test pipeline. Thresholds are saved in the checkpoint and recorded in
+  `thresholds.json`; labels missing either validation class retain their initial
+  threshold. Release persistent training and
   validation workers before starting test workers.
 - Save settings and video assignments with each run. `settings.json` is a run
   record, not an input configuration. New output files belong under `results/`;
