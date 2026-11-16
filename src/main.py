@@ -9,6 +9,7 @@ from configuration import load_config
 
 EXPERIMENTS = {
     "cnn": "experiments.cnn.experiment",
+    "branched_cnn": "experiments.branched_cnn",
     "laplacian": "experiments.laplacian",
     "dummy": "experiments.dummy",
     "cnn_evaluate": "experiments.cnn.evaluate",

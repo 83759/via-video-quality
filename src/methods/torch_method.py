@@ -1,5 +1,6 @@
 """Reusable training and prediction for image classifiers implemented in PyTorch."""
 
+import sys
 from functools import partial
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import torch
 from PIL import Image
 from torch import nn
 from torch.utils.data import DataLoader
+from tqdm import tqdm
 
 from data import TARGET_NAMES
 from methods.base import Predictions
@@ -31,8 +33,6 @@ class TorchMethod:
     ) -> None:
         if not target_names or len(set(target_names)) != len(target_names):
             raise ValueError("Method targets must be non-empty and unique")
-        if not 0 <= threshold <= 1:
-            raise ValueError("Probability threshold must be between 0 and 1")
         self.target_indices = [TARGET_NAMES.index(name) for name in target_names]
         self.target_names = target_names
         self.image_size = image_size
@@ -41,6 +41,22 @@ class TorchMethod:
         self.threshold = threshold
         self.device = device
         self.model = model.to(device)
+
+    @property
+    def threshold(self):
+        return self._threshold
+
+    @threshold.setter
+    def threshold(self, value):
+        thresholds = np.asarray(value, dtype=float)
+        if thresholds.shape not in ((), (len(self.target_names),)):
+            raise ValueError("Provide one threshold or one per method target")
+        if (
+            not np.isfinite(thresholds).all()
+            or ((thresholds < 0) | (thresholds > 1)).any()
+        ):
+            raise ValueError("Probability thresholds must be between 0 and 1")
+        self._threshold = thresholds.tolist()
 
     @torch.inference_mode()
     def predict(self, images: torch.Tensor) -> Predictions:
@@ -55,8 +71,17 @@ class TorchMethod:
         total_loss = 0.0
         total_frames = 0
 
-        with torch.set_grad_enabled(training):
-            for batch in loader:
+        with torch.set_grad_enabled(training), tqdm(
+            loader,
+            desc="Training" if training else "Validation",
+            unit="batch",
+            file=sys.stdout,
+            mininterval=0.5,
+            miniters=1,
+            ncols=100,
+            disable=False,
+        ) as progress:
+            for batch in progress:
                 images = batch["image"].to(self.device)
                 targets = batch["target"][:, self.target_indices].to(self.device)
                 if training:
@@ -67,6 +92,9 @@ class TorchMethod:
                     optimizer.step()
                 total_loss += loss.item() * len(images)
                 total_frames += len(images)
+                progress.set_postfix(
+                    loss=f"{total_loss / total_frames:.4f}", refresh=False
+                )
 
         if total_frames == 0:
             raise ValueError("Training and validation loaders must not be empty")
@@ -92,6 +120,7 @@ class TorchMethod:
         best_loss = float("inf")
 
         for epoch in range(1, num_epochs + 1):
+            print(f"Epoch {epoch:02d}/{num_epochs:02d}", flush=True)
             train_loss = self._epoch(train_loader, criterion, optimizer)
             validation_loss = self._epoch(validation_loader, criterion)
             if not np.isfinite(train_loss) or not np.isfinite(validation_loss):

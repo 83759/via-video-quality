@@ -24,10 +24,11 @@ For an explicit untrained dummy smoke baseline on the same dataset:
 ```
 
 The script creates the remote `.venv`, installs dependencies, and streams output.
-Keep the terminal open while it runs. Each submission gets a private working
-directory under `<remote-dir>/runs/`; its exact path is recorded as
-`<log-dir>/<job-id>.artifacts`. Concurrent jobs therefore have separate output
-trees. Uploaded source and the Python environment remain shared.
+Keep the terminal open while it runs. Each experiment registers its exact run
+directory in `results/jobs/<job-id>.json` using `SLURM_JOB_ID`. One job can
+register multiple runs. Submission and reconnect download only those registered
+directories; timestamp ordering is never used to select a job's outputs.
+The remote working directory, uploaded source, and Python environment are shared.
 
 Logs, the retained `job-id`, and the complete output tree are downloaded into
 `results/<job-id>/`. Relative paths are preserved. For CNN training this includes:
@@ -37,10 +38,12 @@ results/<job-id>/
   job-id
   <job-id>.out
   <job-id>.err
-  results/experiments/cnn/<timestamp>/
+  job.json
+  experiments/cnn/<timestamp>/
     settings.json
     history.json
     splits.csv
+    thresholds.json
     best_cnn.pt
     test/
       predictions.csv
@@ -50,11 +53,10 @@ results/<job-id>/
       metrics_bar_chart.png
 ```
 
-Other experiments retain their own output structure. Legacy top-level outputs
-are also downloaded; root PNG/CSV files and `best_cnn.pt` are additionally copied
-to the local workspace as before. Relative output paths now start in the private
-job directory. Pass absolute remote paths for existing inputs such as checkpoints;
-dataset paths in `config.json` still resolve relative to that uploaded config.
+Other experiments retain their own output structure inside their registered run.
+Files outside registered runs are not attributed to a job or copied into the
+repository root. Dataset paths in `config.json` resolve relative to that uploaded
+config.
 
 To reconnect or retry a failed download without submitting another job:
 
@@ -66,8 +68,15 @@ Use the original `--env`, `--remote-dir`, `--log-dir`, and `--results-dir` overr
 if any. Downloads are safe to repeat; a failed SSH transfer is reported and does
 not extract its partial archive over a previous download. Logs are retrieved even
 if artifact retrieval fails. Jobs submitted before this mapping existed can
-still have their logs retrieved, but artifact retrieval reports an error rather
-than attributing files from the old shared directory to a job.
+still have their logs retrieved; a warning explains that no experiment results
+were downloaded rather than attributing files from the shared directory to a job.
+
+If execution stops after `Uploading files...`, the script identifies the failed
+source archive or individual file upload and reports its exit code before any
+submission is attempted. SSH startup warnings alone do not identify the cause;
+keep the upload-step diagnostic with the warning when investigating a failure.
+Shell and batch files are checked out with LF endings through `.gitattributes`,
+as required by Slurm batch scripts.
 
 Offline regression checks (no Slurm submission), from PowerShell:
 

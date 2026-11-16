@@ -1,275 +1,253 @@
-"""Offline submission/retrieval checks; SSH and Slurm never contact a cluster."""
+"""Job mappings and result downloads without SSH or a Slurm installation."""
 
-import hashlib
-import importlib.util
+import contextlib
 import io
+import json
 import os
-import shutil
+import shlex
 import subprocess
 import sys
+import tarfile
 import tempfile
-import types
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
+
+from experiments.common import create_run_dir
+from submission_support import bash_executable, shell_path
 
 
-REPO = Path(__file__).resolve().parents[1]
+REPOSITORY = Path(__file__).resolve().parents[1]
 
 
-def bash_executable():
-    if os.name == "nt":
-        git = shutil.which("git")
-        if git:
-            candidate = Path(git).resolve().parents[1] / "bin" / "bash.exe"
-            if candidate.is_file():
-                return str(candidate)
-        return None
-    return shutil.which("bash")
-
-
-def file_hashes(root):
-    return {
-        path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
-        for path in root.rglob("*")
-        if path.is_file()
-    }
-
-
-class RemoteSubmissionTests(unittest.TestCase):
-    def test_each_job_gets_a_private_cwd_and_exact_persistent_mapping(self):
-        spec = importlib.util.spec_from_file_location(
-            "remote_submit", REPO / "scripts" / "remote_submit.py"
-        )
-        remote = importlib.util.module_from_spec(spec)
-        # fcntl is used only by Linux environment installation, mocked here.
-        with patch.dict(sys.modules, {"fcntl": types.ModuleType("fcntl")}):
-            spec.loader.exec_module(remote)
-
-        previous_cwd = Path.cwd()
-        with tempfile.TemporaryDirectory() as temporary:
-            work = Path(temporary).resolve()
-            run_dirs = []
-            try:
-                for job_id in ("101", "202"):
-                    process = MagicMock()
-                    process.stdout.readline.return_value = f"{job_id};jed\n".encode()
-                    process.poll.return_value = 0
-                    process.__enter__.return_value = process
-                    arguments = [
-                        "remote_submit.py", str(work), "custom logs", "",
-                        "main.py", "cnn.sbatch", "config.json",
-                        "--experiment", "cnn",
-                    ]
-                    stdout = types.SimpleNamespace(buffer=io.BytesIO())
-                    with (
-                        patch.object(sys, "argv", arguments),
-                        patch.object(sys, "stdout", stdout),
-                        patch.object(
-                            remote, "prepare_environment",
-                            return_value=work / ".venv/bin/python",
-                        ),
-                        patch.object(
-                            remote.subprocess, "Popen", return_value=process
-                        ) as popen,
-                        patch.object(remote, "stream_logs", return_value=0),
-                    ):
-                        self.assertEqual(remote.main(), 0)
-                    command = popen.call_args.args[0]
-                    run_dir = Path(next(
-                        arg.split("=", 1)[1]
-                        for arg in command if arg.startswith("--chdir=")
-                    ))
-                    run_dirs.append(run_dir)
-                    self.assertTrue(run_dir.is_dir())
-                    self.assertEqual(run_dir.parent, work / "runs")
-                    self.assertEqual(
-                        (work / "custom logs" / f"{job_id}.artifacts")
-                        .read_text().strip(),
-                        str(run_dir),
-                    )
-                    self.assertEqual(
-                        stdout.buffer.getvalue(), f"{job_id};jed\n".encode()
-                    )
-                    self.assertIn(str(work / "main.py"), command)
-                    self.assertIn(str(work / "config.json"), command)
-                    self.assertEqual(command[-2:], ["--experiment", "cnn"])
-                self.assertNotEqual(run_dirs[0], run_dirs[1])
-            finally:
-                os.chdir(previous_cwd)
-
-
-@unittest.skipUnless(bash_executable(), "Bash is required (Git Bash on Windows)")
-class ArtifactRetrievalTests(unittest.TestCase):
+class SubmissionTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        self.local = self.root / "local workspace"
-        self.remote_home = self.root / "remote home"
-        self.work = self.remote_home / "remote work"
-        self.logs = self.work / "custom logs"
-        self.logs.mkdir(parents=True)
-        self.local.mkdir()
-        self.bash = bash_executable()
-        self.outputs = {}
-        jobs = (("101", "20000101T000000Z"), ("202", "20990101T000000Z"))
-        for job_id, timestamp in jobs:
-            output = self.work / "runs" / f"job-{job_id}"
-            bundle = output / "results" / "experiments" / "cnn" / timestamp
-            for name in (
-                "settings.json", "history.json", "splits.csv", "best_cnn.pt",
-                "test/predictions.csv", "test/metrics_summary.csv",
-                "test/roc_curves.png", "test/confusion_matrices.png",
-                "test/metrics_bar_chart.png",
-            ):
-                path = bundle / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(f"job {job_id}: {name}\n".encode())
-            for name in ("legacy.png", "legacy.csv", "best_cnn.pt"):
-                (output / name).write_bytes(f"legacy job {job_id}: {name}\n".encode())
-            self.outputs[job_id] = output
-            (self.logs / f"{job_id}.artifacts").write_text(
-                self.shell_path(output) + "\n", newline="\n"
+        self.remote = self.root / "remote work"
+        self.remote.mkdir()
+        self.previous_directory = Path.cwd()
+        os.chdir(self.remote)
+
+    def tearDown(self):
+        os.chdir(self.previous_directory)
+        self.temporary.cleanup()
+
+    def create_run(self, job_id="314", experiment="cnn"):
+        with patch.dict(os.environ, SLURM_JOB_ID=job_id):
+            with contextlib.redirect_stdout(io.StringIO()):
+                run = create_run_dir(experiment)
+        (run / "test").mkdir()
+        (run / "test" / "plot.png").write_bytes(b"plot")
+        (run / "test" / "metrics.csv").write_text("label,f1\nblood,0.5\n")
+        (run / "settings.json").write_text('{"epochs": 5}\n')
+        (run / "best_cnn.pt").write_bytes(b"checkpoint")
+        return run
+
+    def archive(self, job_id="314"):
+        return subprocess.run(
+            [
+                sys.executable,
+                str(REPOSITORY / "scripts" / "remote_submit.py"),
+                "--download-results",
+                str(self.remote),
+                job_id,
+            ],
+            capture_output=True,
+            check=False,
+        )
+
+    def test_mapping_records_multiple_runs_and_archive_excludes_other_jobs(self):
+        runs = [self.create_run(), self.create_run(experiment="branched_cnn")]
+        other = self.create_run(job_id="315")
+        (self.remote / "stale.png").write_bytes(b"old result")
+        manifest = json.loads(Path("results/jobs/314.json").read_text())
+        self.assertEqual(manifest["job_id"], "314")
+        self.assertEqual(
+            manifest["run_dirs"],
+            [run.relative_to("results").as_posix() for run in runs],
+        )
+
+        result = self.archive()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with tarfile.open(fileobj=io.BytesIO(result.stdout)) as archive:
+            self.assertEqual(json.load(archive.extractfile("job.json")), manifest)
+            for run in runs:
+                relative = run.relative_to("results")
+                for name in (
+                    "test/plot.png",
+                    "test/metrics.csv",
+                    "settings.json",
+                    "best_cnn.pt",
+                ):
+                    self.assertEqual(
+                        archive.extractfile((relative / name).as_posix()).read(),
+                        (run / name).read_bytes(),
+                    )
+            self.assertNotIn(other.relative_to("results").as_posix(), archive.getnames())
+            self.assertNotIn("stale.png", archive.getnames())
+
+    def test_local_runs_do_not_create_a_job_mapping(self):
+        with patch.dict(os.environ, clear=True):
+            with contextlib.redirect_stdout(io.StringIO()):
+                run = create_run_dir("cnn")
+        self.assertTrue(run.is_dir())
+        self.assertFalse(Path("results/jobs").exists())
+
+    def test_job_without_mapping_returns_empty_archive_and_explanation(self):
+        self.create_run(job_id="315")
+        result = self.archive()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(b"No experiment mapping for job 314", result.stderr)
+        with tarfile.open(fileobj=io.BytesIO(result.stdout)) as archive:
+            self.assertEqual(archive.getnames(), [])
+
+    def test_invalid_or_missing_mapped_directory_fails(self):
+        run = self.create_run()
+        manifest_path = Path("results/jobs/314.json")
+        for name in ("../outside", "/tmp/outside", "experiments/cnn/missing"):
+            with self.subTest(name=name):
+                manifest_path.write_text(
+                    json.dumps({"job_id": "314", "run_dirs": [name]})
+                )
+                result = self.archive()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, b"")
+        self.assertTrue(run.is_dir())
+
+    def setup_submission(self):
+        if not bash_executable():
+            self.skipTest("Bash is required (Git Bash on Windows)")
+        self.binary_dir = self.root / "bin"
+        self.binary_dir.mkdir()
+        self.install_command("ssh", "fake_ssh.py")
+        self.install_command("sbatch", "fake_sbatch.py")
+
+        self.config = self.root / "ssh.env"
+        self.config.write_text(
+            "SSH_HOST=fixture\nSSH_USER=fixture\nSSH_PORT=22\n", newline="\n"
+        )
+        self.logs = self.root / "remote logs"
+        self.logs.mkdir()
+        (self.logs / "314.out").write_text("training output\n")
+        (self.logs / "314.err").write_text("")
+        self.destination = self.root / "downloaded results" / "314"
+        self.environment = dict(
+            os.environ,
+            PATH=os.pathsep.join([
+                str(self.binary_dir), str(Path(bash_executable()).parent),
+                os.environ["PATH"],
+            ]),
+            PYTHONPATH=str(REPOSITORY / "src"),
+            FIXTURE_BASH=bash_executable(),
+        )
+        if os.name == "nt":
+            # Windows cannot execute the extensionless fake sbatch directly.
+            # Redirect only that process to its Python fixture; other processes
+            # still execute the production submission/download code normally.
+            shim = self.root / "python fixtures"
+            shim.mkdir()
+            fixture = REPOSITORY / "tests/fixtures/fake_sbatch.py"
+            (shim / "sitecustomize.py").write_text(
+                "import subprocess, sys\n"
+                "class FixturePopen(subprocess.Popen):\n"
+                "    def __init__(self, command, *args, **kwargs):\n"
+                "        if command[0] == 'sbatch':\n"
+                f"            command = [sys.executable, {str(fixture)!r}, *command[1:]]\n"
+                "        super().__init__(command, *args, **kwargs)\n"
+                "subprocess.Popen = FixturePopen\n"
             )
-            for suffix in ("out", "err"):
-                (self.logs / f"{job_id}.{suffix}").write_text(f"job {job_id} {suffix}\n")
+            self.environment["PYTHONPATH"] = os.pathsep.join([
+                str(shim), str(REPOSITORY / "src"),
+            ])
 
-        # A decoy in the old shared location must never be collected.
-        (self.work / "best_cnn.pt").write_bytes(b"unowned shared checkpoint")
-        (self.local / "main.py").write_text("# offline upload fixture\n")
-        (self.local / "cnn.sbatch").write_text("# offline batch fixture\n")
-        (self.local / "config.json").write_text("{}\n")
-        (self.local / "connection.env").write_text(
-            "SSH_HOST=offline\nSSH_USER=test\nSSH_PORT=22\n"
+    def install_command(self, name, fixture):
+        source = REPOSITORY / "tests" / "fixtures" / fixture
+        executable = self.binary_dir / name
+        python = shlex.quote(shell_path(sys.executable))
+        fixture_path = shlex.quote(str(source))
+        # An SSH command is one opaque argument, not a Windows filesystem path.
+        conversion = "MSYS2_ARG_CONV_EXCL='*' " if name == "ssh" else ""
+        executable.write_text(
+            f'#!/usr/bin/env bash\n{conversion}exec {python} {fixture_path} "$@"\n',
+            newline="\n",
         )
-        self.harness = self.root / "offline.sh"
-        self.harness.write_text(
-            r'''#!/usr/bin/env bash
-set -euo pipefail
-ssh() {
-    local command="${!#}"
-    if [[ $command == 'python3 - '* ]]; then
-        cat > /dev/null
-        if [[ ${TEST_MONITOR_FAILURE:-0} == 1 ]]; then
-            printf 'Simulated monitoring disconnect\n' >&2
-            return 17
-        fi
-        printf '%s\n' "$TEST_JOB_ID"
-        return 0
-    fi
-    if [[ $command == *'.artifacts'* && ${TEST_ARTIFACT_FAILURE:-0} == 1 ]]; then
-        # Even a valid archive must not be installed when SSH reports failure.
-        tar -C "$TEST_OTHER_OUTPUT" -cf - .
-        printf 'Simulated interrupted artifact transfer\n' >&2
-        return 23
-    fi
-    if [[ $command == 'tar -C '* && ${TEST_LOG_FAILURE:-0} == 1 ]]; then
-        printf 'Simulated log transfer failure\n' >&2
-        return 24
-    fi
-    (cd -- "$TEST_REMOTE_HOME" && bash -c "$command")
-}
-export -f ssh
-exec bash "$TEST_SUBMIT_SCRIPT" "$@"
-''',
-            encoding="utf-8", newline="\n",
-        )
+        executable.chmod(0o755)
 
-    def shell_path(self, path):
-        if os.name != "nt":
-            return str(path)
-        return subprocess.check_output(
-            [self.bash, "-c", 'cygpath -u "$1"', "--", str(path)], text=True
-        ).strip()
-
-    def retrieve(self, *, resume=True, **overrides):
-        environment = dict(os.environ)
-        environment.update(
-            TEST_JOB_ID="101",
-            TEST_REMOTE_HOME=self.shell_path(self.remote_home),
-            TEST_OTHER_OUTPUT=self.shell_path(self.outputs["202"]),
-            TEST_SUBMIT_SCRIPT=self.shell_path(REPO / "scripts/submit.sh"),
-        )
-        environment.update(overrides)
-        arguments = ["--resume", "101"] if resume else [
-            "main.py", "--batch", "cnn.sbatch", "--config", "config.json"
+    def run_submission(self, *arguments, job_status=0):
+        command = [
+            bash_executable(),
+            shell_path(REPOSITORY / "scripts" / "submit.sh"),
+            *[shell_path(argument) if Path(argument).exists() else argument
+              for argument in arguments],
+            "--env",
+            shell_path(self.config),
+            "--remote-dir",
+            shell_path(self.remote),
+            "--log-dir",
+            shell_path(self.logs),
+            "--results-dir",
+            shell_path(self.destination.parent),
+            "--python",
+            shell_path(sys.executable),
         ]
         return subprocess.run(
-            [self.bash, self.shell_path(self.harness), *arguments,
-             "--env", "connection.env", "--remote-dir", "remote work",
-             "--log-dir", "custom logs", "--results-dir", "downloaded results"],
-            cwd=self.local, env=environment, capture_output=True, text=True, timeout=60,
+            command,
+            env=dict(self.environment, FIXTURE_JOB_STATUS=str(job_status)),
+            capture_output=True,
+            text=True,
+            timeout=60,
         )
 
-    @property
-    def destination(self):
-        return self.local / "downloaded results" / "101"
+    def test_resume_downloads_results_and_can_repeat_after_job_failure(self):
+        run = self.create_run()
+        self.setup_submission()
+        for status in (1, 0):
+            with self.subTest(job_status=status):
+                result = self.run_submission("--resume", "314", job_status=status)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(
+                    (self.destination / "314.out").read_text(), "training output\n"
+                )
+                manifest = json.loads((self.destination / "job.json").read_text())
+                downloaded = self.destination / manifest["run_dirs"][0]
+                self.assertEqual(
+                    (downloaded / "best_cnn.pt").read_bytes(), b"checkpoint"
+                )
+                self.assertEqual((downloaded / "test/plot.png").read_bytes(), b"plot")
+        self.assertFalse((self.remote / "best_cnn.pt").exists())
+        self.assertTrue(run.is_dir())
 
-    def assert_job_a_complete(self):
-        expected = file_hashes(self.outputs["101"])
-        actual = file_hashes(self.destination)
-        for name, digest in expected.items():
-            self.assertEqual(actual.get(name), digest, name)
-        self.assertEqual(
-            {name for name in actual if name.startswith("results/")},
-            {name for name in expected if name.startswith("results/")},
+    def test_download_failure_is_not_reported_as_success(self):
+        self.create_run()
+        Path("results/jobs/314.json").write_text(
+            json.dumps({"job_id": "314", "run_dirs": ["experiments/cnn/missing"]})
         )
-        self.assertEqual((self.destination / "job-id").read_text(), "101\n")
-        for suffix in ("out", "err"):
-            self.assertEqual(
-                (self.destination / f"101.{suffix}").read_bytes(),
-                (self.logs / f"101.{suffix}").read_bytes(),
-            )
-        for name in ("legacy.png", "legacy.csv", "best_cnn.pt"):
-            self.assertEqual(
-                (self.local / name).read_bytes(),
-                (self.outputs["101"] / name).read_bytes(),
-            )
-        self.assertFalse(list(self.destination.glob(".download.*")))
-
-    def test_submission_and_repeated_reconnect_recover_only_job_a_with_matching_hashes(self):
-        for resume in (False, True, True):
-            result = self.retrieve(resume=resume)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assert_job_a_complete()
-
-    def test_failed_artifact_transfer_keeps_previous_bundle_and_retry_recovers(self):
-        self.assertEqual(self.retrieve().returncode, 0)
-        before = file_hashes(self.destination)
-        result = self.retrieve(TEST_ARTIFACT_FAILURE="1")
-        self.assertEqual(result.returncode, 23, result.stderr)
-        self.assertIn("Artifact download failed for job 101", result.stderr)
-        self.assertIn("--resume 101", result.stderr)
-        self.assertEqual(file_hashes(self.destination), before)
-        self.assert_job_a_complete()
-        self.assertEqual(self.retrieve().returncode, 0)
-        self.assert_job_a_complete()
-
-    def test_log_failure_is_visible_and_does_not_prevent_artifact_recovery(self):
-        result = self.retrieve(TEST_LOG_FAILURE="1")
-        self.assertEqual(result.returncode, 24, result.stderr)
-        self.assertIn("Log download failed for job 101", result.stderr)
-        for name, digest in file_hashes(self.outputs["101"]).items():
-            self.assertEqual(file_hashes(self.destination).get(name), digest)
-        self.assertEqual(self.retrieve().returncode, 0)
-        self.assert_job_a_complete()
-
-    def test_reconnect_disconnect_keeps_known_job_id_and_recovers_outputs(self):
-        result = self.retrieve(TEST_MONITOR_FAILURE="1")
-        self.assertEqual(result.returncode, 17, result.stderr)
-        self.assertIn("Simulated monitoring disconnect", result.stderr)
-        self.assert_job_a_complete()
-
-    def test_legacy_job_without_mapping_keeps_logs_and_rejects_unowned_outputs(self):
-        (self.logs / "101.artifacts").unlink()
-        result = self.retrieve()
+        self.setup_submission()
+        result = self.run_submission("--resume", "314")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("No artifact mapping for job 101", result.stderr)
-        self.assertTrue((self.destination / "101.out").is_file())
-        self.assertEqual((self.destination / "job-id").read_text(), "101\n")
-        self.assertFalse((self.destination / "results").exists())
-        self.assertFalse((self.destination / "best_cnn.pt").exists())
+        self.assertIn("Experiment result download failed", result.stderr)
+        self.assertTrue((self.destination / "314.out").is_file())
+
+    def test_submission_downloads_the_registered_run(self):
+        self.setup_submission()
+        source = self.root / "source"
+        source.mkdir()
+        entry = source / "experiment.py"
+        entry.write_text(
+            "from experiments.common import create_run_dir\n"
+            "output = create_run_dir('fixture')\n"
+            "(output / 'report.html').write_text('experiment report')\n"
+        )
+        batch = self.root / "fixture.sbatch"
+        batch.write_text('#!/usr/bin/env bash\nexec "$@"\n', newline="\n")
+        result = self.run_submission(str(entry), "--batch", str(batch))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        manifest = json.loads((self.destination / "job.json").read_text())
+        self.assertEqual(manifest["job_id"], "314")
+        downloaded = self.destination / manifest["run_dirs"][0]
+        self.assertEqual((downloaded / "report.html").read_text(), "experiment report")
+        self.assertIn("Experiment results:", (self.destination / "314.out").read_text())
 
 
 if __name__ == "__main__":

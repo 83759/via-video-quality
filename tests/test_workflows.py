@@ -3,6 +3,7 @@
 import contextlib
 import csv
 import io
+import json
 import multiprocessing
 import tempfile
 import unittest
@@ -25,6 +26,7 @@ from experiments.common import (
     targets,
 )
 from methods.base import Predictions
+from methods.branched_cnn import BranchedCNNMethod
 from methods.cnn import CNNMethod
 from methods.laplacian.method import LaplacianMethod
 from testing import evaluate
@@ -273,9 +275,7 @@ class WorkflowTests(unittest.TestCase):
         existing_workers = {child.pid for child in multiprocessing.active_children()}
 
         def check_workers_and_test(method, dataset, **options):
-            current_workers = {
-                child.pid for child in multiprocessing.active_children()
-            }
+            current_workers = {child.pid for child in multiprocessing.active_children()}
             self.assertFalse(current_workers - existing_workers)
             return evaluate_test_set(method, dataset, make_plots=False, **options)
 
@@ -297,6 +297,89 @@ class WorkflowTests(unittest.TestCase):
         test_call.assert_called_once()
         self.assertEqual(history["best_epoch"], 1)
         self.assertEqual(result.predictions.shape, (2, len(TARGET_NAMES)))
+
+    def test_branched_cnn_keeps_label_branches_independent(self):
+        method = BranchedCNNMethod(
+            image_size=(16, 16),
+            threshold=0.5,
+            dropout=0.5,
+            device=torch.device("cpu"),
+        )
+        model = method.model.eval()
+        images = torch.rand(2, 3, 16, 16)
+        before = model(images).detach()
+        self.assertEqual(tuple(model.branches), TARGET_NAMES)
+        self.assertEqual(before.shape, (2, len(TARGET_NAMES)))
+
+        blood_index = TARGET_NAMES.index("blood")
+        model(images)[:, blood_index].sum().backward()
+        self.assertGreater(model.shared[0].weight.grad.abs().sum().item(), 0)
+        for name, branch in model.branches.items():
+            gradient = branch[0].weight.grad.abs().sum().item()
+            if name == "blood":
+                self.assertGreater(gradient, 0)
+            else:
+                self.assertEqual(gradient, 0)
+
+        with torch.no_grad():
+            model.branches["blood"][-1].bias.add_(1)
+        expected = before.clone()
+        expected[:, blood_index] += 1
+        torch.testing.assert_close(model(images), expected)
+
+    def test_branched_experiment_trains_saves_and_tests_shared_holdout(self):
+        from experiments import branched_cnn
+        from experiments.cnn import experiment
+
+        output = self.root / "branched_run"
+        output.mkdir()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.dict("os.environ", SLURM_CPUS_PER_TASK="2"))
+            stack.enter_context(
+                patch.multiple(
+                    experiment,
+                    IMAGE_SIZE=(16, 16),
+                    NUM_EPOCHS=1,
+                    BATCH_SIZE=2,
+                    MAX_DATA_WORKERS=0,
+                )
+            )
+            create_run = stack.enter_context(
+                patch.object(experiment, "create_run_dir", return_value=output)
+            )
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            method, history, result = branched_cnn.run({"root": self.root})
+            restored = branched_cnn.build_method(device=torch.device("cpu"))
+
+        create_run.assert_called_once_with("branched_cnn")
+        self.assertIsInstance(method, BranchedCNNMethod)
+        self.assertEqual(history["best_epoch"], 1)
+        self.assertEqual(result.target_names, TARGET_NAMES)
+        self.assertEqual(result.predictions.shape, (2, len(TARGET_NAMES)))
+        dataset = self.dataset(method)
+        checkpoint = output / "best_cnn.pt"
+        check_checkpoint_split(dataset, checkpoint)
+        restored.load(checkpoint)
+        images = next(iter(DataLoader(dataset.test, batch_size=2)))["image"]
+        np.testing.assert_allclose(restored.predict(images).scores, result.scores)
+        np.testing.assert_array_equal(
+            restored.predict(images).labels, result.predictions
+        )
+        self.assertEqual(restored.threshold, method.threshold)
+        threshold_record = json.loads((output / "thresholds.json").read_text())
+        self.assertEqual(set(threshold_record), set(TARGET_NAMES))
+        self.assertEqual(threshold_record["roi"]["selection"], "single_class_fallback")
+
+        train, validation = split_cases(
+            dataset.train, train_ratio=experiment.TRAIN_RATIO, seed=experiment.SEED
+        )
+        for name, expected in (("train", train), ("validation", validation)):
+            saved = load_split(dataset, output / "splits.csv", name)
+            self.assertEqual(set(case_ids(saved)), set(case_ids(expected)))
+        settings = json.loads((output / "settings.json").read_text())
+        self.assertEqual(settings["method"], "BranchedCNNMethod")
+        self.assertTrue((output / "test" / "metrics_summary.csv").is_file())
+        self.assertTrue((output / "test" / "roc_curves.png").is_file())
 
     def test_training_restores_best_epoch_instead_of_last(self):
         method = self.cnn()

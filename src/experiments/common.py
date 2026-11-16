@@ -2,6 +2,7 @@
 
 import csv
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -54,9 +55,33 @@ def split_cases(dataset, *, train_ratio: float, seed: int):
 
 def create_run_dir(experiment: str) -> Path:
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    path = Path("results") / "experiments" / experiment / timestamp
-    path.mkdir(parents=True, exist_ok=False)
-    return path
+    run_dir = Path("results") / "experiments" / experiment / timestamp
+    run_dir.mkdir(parents=True, exist_ok=False)
+    _register_job_run(run_dir)
+    print(f"Experiment results: {run_dir}", flush=True)
+    return run_dir
+
+
+def _register_job_run(run_dir: Path) -> None:
+    """Record a run before training so failed jobs retain their output mapping."""
+    job_id = os.environ.get("SLURM_JOB_ID")
+    if not job_id:
+        return
+    if not job_id.isascii() or not job_id.isdigit() or int(job_id) < 1:
+        raise ValueError("SLURM_JOB_ID must be a positive integer")
+
+    manifest_path = Path("results") / "jobs" / f"{job_id}.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    if manifest_path.exists():
+        manifest = json.loads(manifest_path.read_text())
+    else:
+        manifest = {"job_id": job_id, "run_dirs": []}
+    manifest["run_dirs"].append(run_dir.relative_to("results").as_posix())
+
+    # Readers should see a complete manifest even if the job stops during writing.
+    temporary_path = manifest_path.with_suffix(".tmp")
+    temporary_path.write_text(json.dumps(manifest, indent=2) + "\n")
+    temporary_path.replace(manifest_path)
 
 
 def load_split(dataset, path: Path, split_name: str):
