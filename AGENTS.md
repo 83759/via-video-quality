@@ -75,7 +75,7 @@ Python and the submission script directly:
 
 ```bash
 python src/main.py --experiment branched_cnn --config config.json
-./scripts/submit.sh src/main.py --batch slurm/cnn.sbatch --env .env \
+./scripts/submit.sh src/main.py --batch slurm/jed.sbatch --env .env \
   --config config.json -- --experiment branched_cnn
 ./scripts/submit.sh --resume JOB_ID
 PYTHONPATH=src python -m unittest discover -s tests -v
@@ -85,6 +85,9 @@ If `mise` is available, `mise submit --experiment branched_cnn` and
 `mise resume JOB_ID` are optional shortcuts. The submission script forwards
 arguments after `--` to Python. Slurm resource options belong in the batch files
 under `slurm/`.
+
+The two batch files are `slurm/jed.sbatch` for CPU jobs and `slurm/izar.sbatch`
+for GPU jobs.
 
 Set `REMOTE_DIR` and `REMOTE_LOG_DIR` in `.env` for the target machine. The
 defaults are `via-video-quality` under the remote home and `logs` under that
