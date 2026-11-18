@@ -5,3 +5,7 @@ run = "./scripts/submit.sh src/main.py --batch slurm/jed.sbatch --env .env --con
 [tasks.resume]
 description = "Reconnect to a SCITAS job by ID and download its logs and results"
 run = "./scripts/submit.sh --resume"
+
+[tasks.cancel]
+description = "Cancel a remote Slurm job by ID"
+run = "./scripts/submit.sh --cancel"

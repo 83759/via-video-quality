@@ -11,12 +11,14 @@ Usage: ./scripts/submit.sh SCRIPT.py --batch FILE.sbatch
        ./scripts/submit.sh --resume JOB_ID
        [--remote-dir DIR] [--log-dir DIR] [--results-dir DIR]
        [--python EXECUTABLE] [--env FILE]
+       ./scripts/submit.sh --cancel JOB_ID [--env FILE]
 
 Submits the job, streams live output, and downloads logs and experiment results.
 --config uploads a run configuration and passes its path to the Python script.
 -- passes all remaining arguments unchanged to the Python script.
 Cluster resource settings belong in the batch file.
 --resume reconnects to an existing job, replays its logs, and follows new output.
+--cancel cancels a remote job with scancel and exits.
 Submission and resume download runs listed in results/jobs/<job-id>.json.
 Use the same --remote-dir and --log-dir overrides as the original submission.
 Local script and batch paths are relative to your current directory.
@@ -60,11 +62,12 @@ remote_log_dir=
 results_dir=results
 python_bin=
 resume_job_id=
+cancel_job_id=
 while [[ $# -gt 0 ]]; do
     case "$1" in
         -h|--help) usage; exit 0 ;;
         --) shift; break ;;
-        --env|--batch|--config|--remote-dir|--log-dir|--results-dir|--python|--resume)
+        --env|--batch|--config|--remote-dir|--log-dir|--results-dir|--python|--resume|--cancel)
             if [[ $# -lt 2 || -z $2 ]]; then
                 printf 'Missing value for %s\n' "$1" >&2
                 exit 1
@@ -78,6 +81,7 @@ while [[ $# -gt 0 ]]; do
                 --results-dir) results_dir="$2" ;;
                 --python) python_bin="$2" ;;
                 --resume) resume_job_id="$2" ;;
+                --cancel) cancel_job_id="$2" ;;
             esac
             shift 2
             ;;
@@ -92,13 +96,18 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
-if [[ -n $resume_job_id ]]; then
-    if [[ ! $resume_job_id =~ ^[1-9][0-9]*$ ]]; then
+if [[ -n $resume_job_id && -n $cancel_job_id ]]; then
+    printf '%s\n' '--resume and --cancel cannot be combined.' >&2
+    exit 1
+fi
+if [[ -n $resume_job_id || -n $cancel_job_id ]]; then
+    selected_job_id="${resume_job_id:-$cancel_job_id}"
+    if [[ ! $selected_job_id =~ ^[1-9][0-9]*$ ]]; then
         printf 'Job ID must be a positive integer.\n' >&2
         exit 1
     fi
     if [[ -n $local_script || -n $batch_script || -n $run_config || $# -gt 0 ]]; then
-        printf '%s\n' '--resume cannot be combined with a script, --batch, --config, or Python arguments.' >&2
+        printf '%s\n' '--resume and --cancel cannot be combined with a script, --batch, --config, or Python arguments.' >&2
         exit 1
     fi
 elif [[ -z $local_script || -z $batch_script ]]; then
@@ -130,6 +139,12 @@ if [[ -n ${SSH_KEY:-} ]]; then
     key_path="$SSH_KEY"
     if [[ $key_path != /* ]]; then key_path="$config_dir/$key_path"; fi
     connection_options+=(-i "$key_path")
+fi
+
+if [[ -n $cancel_job_id ]]; then
+    ssh "${connection_options[@]}" "$target" "scancel $cancel_job_id"
+    printf 'Cancellation requested for job %s on %s.\n' "$cancel_job_id" "$SSH_HOST"
+    exit 0
 fi
 
 if [[ -z $resume_job_id ]]; then

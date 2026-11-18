@@ -178,6 +178,39 @@ class SubmissionTests(unittest.TestCase):
         result = self.run_submission("--resume", "314")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_cancel_sends_only_job_id_and_propagates_failure(self):
+        self.setup_submission()
+        cancelled_job = self.root / "cancelled_job"
+        scancel = self.binary_dir / "scancel"
+        scancel.write_text(
+            "#!/usr/bin/env bash\n"
+            f"printf '%s\\n' \"$@\" > {shlex.quote(str(cancelled_job))}\n"
+            'exit "${FIXTURE_JOB_STATUS:-0}"\n'
+        )
+        scancel.chmod(0o755)
+
+        for status in (0, 1):
+            with self.subTest(status=status):
+                result = self.run_submission("--cancel", "314", job_status=status)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(cancelled_job.read_text(), "314\n")
+                self.assertEqual("Cancellation requested" in result.stdout, status == 0)
+        self.assertFalse(self.destination.exists())
+
+    def test_cancel_rejects_invalid_ids_and_conflicting_actions(self):
+        self.setup_submission()
+        for arguments in (
+            ("--cancel", "0"),
+            ("--cancel", "--all"),
+            ("--cancel", "314; echo unexpected"),
+            ("--cancel", "314", "--resume", "314"),
+            ("--cancel", "314", "--batch", "anything.sbatch"),
+        ):
+            with self.subTest(arguments=arguments):
+                result = self.run_submission(*arguments)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("Cancellation requested", result.stdout)
+
     def test_resume_downloads_results_and_can_repeat_after_job_failure(self):
         run = self.create_run()
         self.setup_submission()

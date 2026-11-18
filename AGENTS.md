@@ -78,11 +78,14 @@ python src/main.py --experiment branched_cnn --config config.json
 ./scripts/submit.sh src/main.py --batch slurm/jed.sbatch --env .env \
   --config config.json -- --experiment branched_cnn
 ./scripts/submit.sh --resume JOB_ID
+./scripts/submit.sh --cancel JOB_ID --env .env.izar
 PYTHONPATH=src python -m unittest discover -s tests -v
 ```
 
 If `mise` is available, `mise submit --experiment branched_cnn` and
-`mise resume JOB_ID` are optional shortcuts. The submission script forwards
+`mise resume JOB_ID` are optional shortcuts. `mise cancel JOB_ID --env .env.izar`
+cancels a job on the cluster selected by the env file. Cancellation uses remote
+`scancel`; use resume afterward to download partial results. The submission script forwards
 arguments after `--` to Python. Slurm resource options belong in the batch files
 under `slurm/`.
 
