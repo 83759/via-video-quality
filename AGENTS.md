@@ -85,3 +85,9 @@ If `mise` is available, `mise submit --experiment branched_cnn` and
 `mise resume JOB_ID` are optional shortcuts. The submission script forwards
 arguments after `--` to Python. Slurm resource options belong in the batch files
 under `slurm/`.
+
+Set `REMOTE_DIR` and `REMOTE_LOG_DIR` in `.env` for the target machine. The
+defaults are `via-video-quality` under the remote home and `logs` under that
+working directory. `--remote-dir` and `--log-dir` override these settings for
+both submission and resume. To resume an older job, use its original working
+and log directories.

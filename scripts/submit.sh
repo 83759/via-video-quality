@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SSH settings come from .env; workload settings are command-line arguments.
+# SSH settings and remote paths come from .env or command-line arguments.
 set -euo pipefail
 
 usage() {
@@ -23,13 +23,15 @@ Local script and batch paths are relative to your current directory.
 Python files under the selected script's directory are uploaded together.
 Remote working paths are relative to the remote home, or absolute.
 Log paths are relative to the remote working directory, or absolute.
-Default working directory: /scratch/$SSH_USER/via-video-quality
-Default log directory: /home/$SSH_USER/via-video-quality/logs
+Working directory: --remote-dir overrides REMOTE_DIR in .env.
+Default working directory: via-video-quality under the remote home directory.
+Log directory: --log-dir overrides REMOTE_LOG_DIR in .env.
+Default log directory: logs under the remote working directory.
 Default local destination: results/<job-id>/
 The destination contains logs, job.json, and experiments/<name>/<timestamp>/.
 The remote .venv is created and dependencies installed automatically.
 --python selects an existing interpreter instead of the managed environment.
-Only SSH settings are read from .env.
+SSH settings, REMOTE_DIR, and REMOTE_LOG_DIR are read from .env.
 USAGE
 }
 
@@ -119,8 +121,8 @@ for name in SSH_HOST SSH_USER SSH_PORT; do
     fi
 done
 
-remote_dir="${remote_dir:-/scratch/$SSH_USER/via-video-quality}"
-remote_log_dir="${remote_log_dir:-/home/$SSH_USER/via-video-quality/logs}"
+remote_dir="${remote_dir:-${REMOTE_DIR:-via-video-quality}}"
+remote_log_dir="${remote_log_dir:-${REMOTE_LOG_DIR:-logs}}"
 
 target="$SSH_USER@$SSH_HOST"
 connection_options=(-o ForwardX11=no -o LogLevel=ERROR -p "$SSH_PORT")

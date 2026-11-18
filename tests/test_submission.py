@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tarfile
@@ -138,28 +139,44 @@ class SubmissionTests(unittest.TestCase):
         executable.write_text(f"#!{sys.executable}\n" + source.read_text())
         executable.chmod(0o755)
 
-    def run_submission(self, *arguments, job_status=0):
+    def run_submission(self, *arguments, job_status=0, use_config_paths=False):
         command = [
             "bash",
             str(REPOSITORY / "scripts" / "submit.sh"),
             *arguments,
             "--env",
             str(self.config),
-            "--remote-dir",
-            str(self.remote),
-            "--log-dir",
-            str(self.logs),
             "--results-dir",
             str(self.destination.parent),
             "--python",
             sys.executable,
         ]
+        if not use_config_paths:
+            command.extend(
+                ["--remote-dir", str(self.remote), "--log-dir", str(self.logs)]
+            )
         return subprocess.run(
             command,
             env=dict(self.environment, FIXTURE_JOB_STATUS=str(job_status)),
             capture_output=True,
             text=True,
         )
+
+    def test_resume_uses_configured_paths_and_command_line_overrides(self):
+        self.create_run()
+        self.setup_submission()
+        with self.config.open("a") as config:
+            config.write(f"REMOTE_DIR={shlex.quote(str(self.remote))}\n")
+            config.write(f"REMOTE_LOG_DIR={shlex.quote(str(self.logs))}\n")
+
+        result = self.run_submission("--resume", "314", use_config_paths=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((self.destination / "job.json").is_file())
+
+        with self.config.open("a") as config:
+            config.write("REMOTE_DIR=/unused\nREMOTE_LOG_DIR=/unused\n")
+        result = self.run_submission("--resume", "314")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_resume_downloads_results_and_can_repeat_after_job_failure(self):
         run = self.create_run()
@@ -193,6 +210,8 @@ class SubmissionTests(unittest.TestCase):
 
     def test_submission_downloads_the_registered_run(self):
         self.setup_submission()
+        with self.config.open("a") as config:
+            config.write(f"REMOTE_DIR={shlex.quote(str(self.remote))}\n")
         source = self.root / "source"
         source.mkdir()
         entry = source / "experiment.py"
@@ -203,8 +222,11 @@ class SubmissionTests(unittest.TestCase):
         )
         batch = self.root / "fixture.sbatch"
         batch.write_text('#!/usr/bin/env bash\nexec "$@"\n')
-        result = self.run_submission(str(entry), "--batch", str(batch))
+        result = self.run_submission(
+            str(entry), "--batch", str(batch), use_config_paths=True
+        )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((self.remote / "logs" / "314.out").is_file())
         manifest = json.loads((self.destination / "job.json").read_text())
         self.assertEqual(manifest["job_id"], "314")
         downloaded = self.destination / manifest["run_dirs"][0]

@@ -248,7 +248,10 @@ def main() -> int:
     work_dir = Path(remote_dir).expanduser().resolve()
     os.chdir(work_dir)
 
-    log_dir = Path(remote_log_dir).expanduser().resolve()
+    log_dir = Path(remote_log_dir).expanduser()
+    if not log_dir.is_absolute():
+        log_dir = work_dir / log_dir
+    log_dir = log_dir.resolve()
     log_dir.mkdir(parents=True, exist_ok=True)
 
     if not python_bin:
