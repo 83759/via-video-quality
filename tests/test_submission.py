@@ -162,6 +162,16 @@ class SubmissionTests(unittest.TestCase):
             text=True,
         )
 
+    def test_setup_logs_are_saved_without_being_displayed(self):
+        self.create_run()
+        self.setup_submission()
+        message = "Installing environment dependencies"
+        self.environment["FIXTURE_SETUP_LOG"] = message
+        result = self.run_submission("--resume", "314", job_status=1)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertNotIn(message, result.stdout + result.stderr)
+        self.assertEqual((self.destination / "resume.log").read_text(), message + "\n")
+
     def test_resume_uses_configured_paths_and_command_line_overrides(self):
         self.create_run()
         self.setup_submission()

@@ -212,9 +212,6 @@ ssh "${connection_options[@]}" "$target" "$remote_command" \
     display_job_output "$submission_file" || job_status=$?
 job_id="$(cat -- "$submission_file")"
 job_id=${job_id%%;*}
-if [[ $job_status -ne 0 || ! $job_id =~ ^[0-9]+$ ]]; then
-    cat -- "$diagnostics_file" >&2
-fi
 if [[ ! $job_id =~ ^[0-9]+$ ]]; then
     printf 'Remote connection did not return a job ID.\n' >&2
     exit 1
