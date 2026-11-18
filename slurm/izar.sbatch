@@ -2,7 +2,7 @@
 #SBATCH --job-name=via-izar-gpu
 #SBATCH --account=master
 #SBATCH --partition=gpu
-#SBATCH --qos=gpu
+#SBATCH --qos=normal
 #SBATCH --gres=gpu:1
 #SBATCH --nodes=1
 #SBATCH --ntasks=1

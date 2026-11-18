@@ -160,6 +160,8 @@ activemq-data/
 
 # Machine-specific run configuration
 /config.json
+/config.*.json
+!/config.example.json
 /mise.local.toml
 .envrc
 .venv
