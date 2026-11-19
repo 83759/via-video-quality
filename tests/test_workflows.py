@@ -387,8 +387,8 @@ class WorkflowTests(unittest.TestCase):
             if optimizer is not None:
                 with torch.no_grad():
                     parameter.add_(1)
-                return 1.0
-            return next(validation_losses)
+                return {"loss": 1.0}
+            return {"loss": next(validation_losses)}
 
         validation_losses = iter([1.0, 2.0])
         before = parameter.detach().clone()
@@ -404,6 +404,35 @@ class WorkflowTests(unittest.TestCase):
                 )
         torch.testing.assert_close(parameter, before + 1)
         self.assertEqual(history["best_epoch"], 1)
+
+    def test_early_stopping_resets_after_improvement_and_restores_best_epoch(self):
+        method = self.cnn()
+        parameter = next(method.model.parameters())
+        before = parameter.detach().clone()
+        validation_losses = iter([1.0, 0.8, 0.9, 0.7, 0.8, 0.9])
+
+        def epoch(loader, criterion, optimizer=None):
+            if optimizer is not None:
+                with torch.no_grad():
+                    parameter.add_(1)
+                return {"loss": 1.0}
+            return {"loss": next(validation_losses)}
+
+        with patch.object(method, "_epoch", side_effect=epoch):
+            with contextlib.redirect_stdout(io.StringIO()):
+                history = method.fit(
+                    [1],
+                    [1],
+                    optimizer=torch.optim.SGD(method.model.parameters(), lr=0.1),
+                    criterion=nn.BCEWithLogitsLoss(),
+                    num_epochs=10,
+                    checkpoint_path=self.root / "best.pt",
+                    early_stopping_patience=2,
+                )
+
+        self.assertEqual(len(history["train_loss"]), 6)
+        self.assertEqual(history["best_epoch"], 4)
+        torch.testing.assert_close(parameter, before + 4)
 
     def test_saliency_is_experiment_code_and_preserves_parameter_gradients(self):
         from experiments.cnn.explain import compute_attribution

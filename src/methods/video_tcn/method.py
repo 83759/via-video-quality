@@ -68,8 +68,8 @@ class VideoTCNMethod(TorchMethod):
         t0 = batch["t0"].to(self.device)
 
         logits = self.model(features, mask)
-        loss = criterion(logits, targets, t0, mask)
-        return loss, len(features)
+        losses = criterion.components(logits, targets, t0, mask)
+        return losses, len(features)
 
     def save(self, path: Path) -> None:
         path = Path(path)

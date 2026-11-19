@@ -11,6 +11,7 @@ EXPERIMENTS = {
     "cnn": "experiments.cnn.experiment",
     "branched_cnn": "experiments.branched_cnn.experiment",
     "video_tcn": "experiments.video_tcn.experiment",
+    "video_tcn_tune": "experiments.video_tcn_tune.experiment",
     "video_tcn_evaluate": "experiments.video_tcn.evaluate",
     "laplacian": "experiments.laplacian.experiment",
     "dummy": "experiments.dummy.experiment",

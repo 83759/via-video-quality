@@ -75,6 +75,14 @@ and cache settings on the method pipeline, not on `testing.test`.
   under `results/features/resnet18/`, keyed by encoder and source image metadata.
   Only the temporal model trains. It restores the best combined validation-loss
   checkpoint before threshold tuning and final testing.
+- `video_tcn_tune` owns its search settings in
+  `src/experiments/video_tcn_tune/experiment.py`. Trials share one development
+  split and fixed loss weights, stop early without validation improvement, and
+  are ranked by their best combined validation loss. Only the selected checkpoint
+  reaches the shared test set. Save per-trial diagnostics under `trials/`, the
+  comparison in `trials.csv`, and the selected trial in `selection.json`.
+  Shared video training helpers belong in `src/experiments/video_tcn/training.py`;
+  do not import settings or procedures from another runnable experiment.
 - All experiments use `src/testing/pipeline.py`. Optional event reports in
   `src/testing/events.py` export t0 scores, predictions, error metrics, and an
   error plot without running a model. `video_tcn_evaluate --checkpoint PATH` evaluates saved temporal

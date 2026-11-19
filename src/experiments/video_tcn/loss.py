@@ -23,6 +23,16 @@ class VideoLoss(nn.Module):
         t0: Tensor,
         mask: Tensor,
     ) -> Tensor:
+        return self.components(logits, targets, t0, mask)["loss"]
+
+    def components(
+        self,
+        logits: VideoLogits,
+        targets: Tensor,
+        t0: Tensor,
+        mask: Tensor,
+    ) -> dict[str, Tensor]:
+        """Return the combined loss and unweighted task losses, averaged per video."""
         frame_loss = self.quality_loss(logits.quality, targets).mean(dim=-1)
         quality_loss = (frame_loss * mask).sum(dim=1) / mask.sum(dim=1)
 
@@ -34,4 +44,8 @@ class VideoLoss(nn.Module):
             ignore_index=-1,
             reduction="none",
         )
-        return (quality_loss + self.t0_weight * event_loss).mean()
+        return {
+            "loss": (quality_loss + self.t0_weight * event_loss).mean(),
+            "quality_loss": quality_loss.mean(),
+            "t0_loss": event_loss.mean(),
+        }

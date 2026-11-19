@@ -1,6 +1,5 @@
 """Frozen ResNet-18 plus a temporal CNN for quality labels and t0 localization."""
 
-import os
 from pathlib import Path
 
 import torch
@@ -11,10 +10,14 @@ from experiments.common import (
     load_dataset,
     save_settings,
     save_splits,
-    split_cases,
 )
 from experiments.thresholds import tune_thresholds
-from experiments.video_tcn.loss import VideoLoss
+from experiments.video_tcn.diagnostics import save_loss_diagnostics
+from experiments.video_tcn.training import (
+    build_loss,
+    configure_workers,
+    split_development_videos,
+)
 from methods.video_tcn import ResNet18Encoder, VideoTCNMethod
 from methods.video_tcn.pipeline import VideoPipeline
 from testing import test
@@ -41,7 +44,7 @@ EXAMS_FILE = "annotations_exams.csv"
 def run(dataset_config: dict):
     torch.manual_seed(SEED)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    num_workers = _configure_workers(device)
+    num_workers = configure_workers(device, max_workers=MAX_DATA_WORKERS)
 
     output_dir = create_run_dir("video_tcn")
     dataset = load_dataset(dataset_config, exams_file=EXAMS_FILE)
@@ -62,7 +65,9 @@ def run(dataset_config: dict):
         num_workers=num_workers,
     )
     features = pipeline.transform(dataset)
-    train_set, validation_set = _split_development_videos(features)
+    train_set, validation_set = split_development_videos(
+        features, train_ratio=TRAIN_RATIO, seed=SEED
+    )
     save_splits(
         output_dir / "splits.csv",
         train=train_set,
@@ -72,6 +77,7 @@ def run(dataset_config: dict):
 
     _save_experiment_settings(output_dir, method)
     history = _train(pipeline, train_set, validation_set, output_dir)
+    save_loss_diagnostics(history, output_dir, t0_weight=T0_LOSS_WEIGHT)
     threshold_selection = tune_thresholds(
         method,
         validation_set,
@@ -79,7 +85,6 @@ def run(dataset_config: dict):
     )
     method.save(output_dir / "best_video_tcn.pt")
     save_settings(output_dir / "thresholds.json", threshold_selection)
-    save_settings(output_dir / "history.json", history)
 
     result = test(
         pipeline,
@@ -89,33 +94,15 @@ def run(dataset_config: dict):
     return method, history, result
 
 
-def _configure_workers(device: torch.device) -> int:
-    available_cpus = os.cpu_count() or 4
-    allocated_cpus = int(os.environ.get("SLURM_CPUS_PER_TASK", available_cpus))
-    num_workers = min(MAX_DATA_WORKERS, allocated_cpus // 2)
-    torch.set_num_threads(max(allocated_cpus - num_workers, 1))
-
-    print(f"Device: {device}; feature workers: {num_workers}", flush=True)
-    return num_workers
-
-
-def _split_development_videos(dataset):
-    train_set, validation_set = split_cases(
-        dataset.train,
-        train_ratio=TRAIN_RATIO,
-        seed=SEED,
-    )
-    for name, videos in (("Training", train_set), ("Validation", validation_set)):
-        if not any(video["t0"] >= 0 for video in videos):
-            raise ValueError(f"{name} videos contain no visible t0 annotations")
-    return train_set, validation_set
-
-
 def _train(
     pipeline: VideoPipeline, train_set, validation_set, output_dir: Path
 ) -> dict:
     method = pipeline.method
-    criterion = _build_loss(train_set)
+    criterion = build_loss(
+        train_set,
+        class_weight_power=CLASS_WEIGHT_POWER,
+        t0_weight=T0_LOSS_WEIGHT,
+    )
     optimizer = torch.optim.Adam(
         method.model.parameters(),
         lr=LEARNING_RATE,
@@ -138,20 +125,6 @@ def _train(
         criterion=criterion,
         num_epochs=NUM_EPOCHS,
         checkpoint_path=output_dir / "best_video_tcn.pt",
-    )
-
-
-def _build_loss(train_set) -> VideoLoss:
-    train_targets = torch.cat([video["target"] for video in train_set])
-    positive_counts = train_targets.sum(dim=0)
-    negative_counts = len(train_targets) - positive_counts
-    positive_weights = (
-        negative_counts.clamp(min=1) / positive_counts.clamp(min=1)
-    ).pow(CLASS_WEIGHT_POWER)
-
-    return VideoLoss(
-        positive_weights=positive_weights,
-        t0_weight=T0_LOSS_WEIGHT,
     )
 
 

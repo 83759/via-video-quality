@@ -189,6 +189,45 @@ class VideoTests(unittest.TestCase):
         missing = criterion(logits, targets, torch.tensor([-1, -1]), mask)
         self.assertTrue(torch.isfinite(missing))
 
+    def test_loss_components_preserve_weighting_and_missing_event_normalization(self):
+        criterion = VideoLoss(positive_weights=torch.ones(5), t0_weight=0.25)
+        mask = torch.tensor([[True, True, False], [True, True, True]])
+        logits = VideoLogits(
+            torch.zeros(2, 3, 5),
+            torch.zeros(2, 3).masked_fill(~mask, float("-inf")),
+        )
+        targets = torch.zeros(2, 3, 5)
+        components = criterion.components(logits, targets, torch.tensor([-1, 1]), mask)
+
+        self.assertAlmostEqual(components["quality_loss"].item(), np.log(2), places=6)
+        self.assertAlmostEqual(components["t0_loss"].item(), np.log(3) / 2, places=6)
+        torch.testing.assert_close(
+            components["loss"],
+            components["quality_loss"] + 0.25 * components["t0_loss"],
+        )
+        missing = criterion.components(logits, targets, torch.tensor([-1, -1]), mask)
+        self.assertEqual(missing["t0_loss"].item(), 0)
+        torch.testing.assert_close(missing["loss"], missing["quality_loss"])
+
+    def test_epoch_diagnostics_weight_uneven_batches_by_video_count(self):
+        method = self.method()
+        criterion = VideoLoss(positive_weights=torch.ones(5), t0_weight=0.25)
+        videos = Subset(self.videos, [0, 1, 2])
+        with contextlib.redirect_stdout(io.StringIO()):
+            split_batches = method._epoch(
+                DataLoader(videos, batch_size=2, collate_fn=pad_videos), criterion
+            )
+            single_batch = method._epoch(
+                DataLoader(videos, batch_size=3, collate_fn=pad_videos), criterion
+            )
+        for name in ("loss", "quality_loss", "t0_loss"):
+            self.assertAlmostEqual(split_batches[name], single_batch[name], places=6)
+        self.assertAlmostEqual(
+            split_batches["loss"],
+            split_batches["quality_loss"] + 0.25 * split_batches["t0_loss"],
+            places=6,
+        )
+
     def test_resnet_is_pretrained_frozen_and_stays_in_eval_mode(self):
         backbone = resnet18(weights=None)
         with patch(
@@ -229,7 +268,7 @@ class VideoTests(unittest.TestCase):
     def test_training_checkpoint_roundtrip_and_event_evaluation(self):
         method = self.method()
         checkpoint = self.root / "best.pt"
-        criterion = VideoLoss(positive_weights=torch.ones(5), t0_weight=1)
+        criterion = VideoLoss(positive_weights=torch.ones(5), t0_weight=0.25)
         with contextlib.redirect_stdout(io.StringIO()):
             history = method.fit(
                 DataLoader(self.videos.train, batch_size=3, collate_fn=pad_videos),
@@ -270,7 +309,117 @@ class VideoTests(unittest.TestCase):
         self.assertEqual(result.predictions.shape, (7, 5))
         self.assertEqual(result.t0_metrics["annotated_videos"], 1)
         self.assertIn(history["best_epoch"], (1, 2))
+        for phase in ("train", "validation"):
+            self.assertEqual(len(history[f"{phase}_quality_loss"]), 2)
+            self.assertEqual(len(history[f"{phase}_t0_loss"]), 2)
+            np.testing.assert_allclose(
+                history[f"{phase}_loss"],
+                np.array(history[f"{phase}_quality_loss"])
+                + 0.25 * np.array(history[f"{phase}_t0_loss"]),
+                rtol=1e-6,
+            )
         self.assertTrue((self.root / "evaluation/t0_scores.csv").is_file())
+
+    def test_tuning_tests_only_the_selected_checkpoint_after_all_trials(self):
+        from experiments.video_tcn_tune import experiment as tuning
+
+        output = self.root / "tuning"
+        output.mkdir()
+        candidates = (
+            tuning.Candidate(
+                width=8, dropout=0.1, learning_rate=1e-3, weight_decay=1e-3
+            ),
+            tuning.Candidate(
+                width=4, dropout=0.5, learning_rate=3e-4, weight_decay=1e-2
+            ),
+        )
+        run_trial = tuning._run_trial
+        transform = VideoPipeline.transform
+        completed_trials = []
+        transformed_cases = []
+        test_cases = set(case_ids(self.frames.test))
+
+        def scored_trial(*args, **kwargs):
+            row = run_trial(*args, **kwargs)
+            # Force the earlier checkpoint to win; the final trial must be discarded.
+            row["validation_loss"] = 0.1 + len(completed_trials)
+            completed_trials.append(row)
+            return row
+
+        def checked_transform(pipeline, dataset):
+            cases = set(case_ids(dataset))
+            if cases & test_cases:
+                self.assertEqual(cases, test_cases)
+                self.assertEqual(len(completed_trials), len(candidates))
+                self.assertTrue((output / "selection.json").is_file())
+            transformed_cases.append(cases)
+            return transform(pipeline, dataset)
+
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.dict("os.environ", SLURM_CPUS_PER_TASK="2"))
+            stack.enter_context(
+                patch.multiple(
+                    tuning,
+                    CANDIDATES=candidates,
+                    MAX_EPOCHS=2,
+                    EARLY_STOPPING_PATIENCE=1,
+                    DILATIONS=(1, 2),
+                    FEATURE_BATCH_SIZE=8,
+                    MAX_DATA_WORKERS=0,
+                    FEATURE_CACHE=self.root / "cache",
+                )
+            )
+            stack.enter_context(
+                patch.object(tuning, "create_run_dir", return_value=output)
+            )
+            stack.enter_context(
+                patch.object(tuning, "ResNet18Encoder", return_value=self.encoder)
+            )
+            stack.enter_context(
+                patch.object(tuning, "_run_trial", side_effect=scored_trial)
+            )
+            stack.enter_context(
+                patch.object(VideoPipeline, "transform", new=checked_transform)
+            )
+            threshold_selection = stack.enter_context(
+                patch.object(tuning, "tune_thresholds", wraps=tuning.tune_thresholds)
+            )
+            final_test = stack.enter_context(
+                patch.object(tuning, "test", wraps=tuning.test)
+            )
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            method, trials, result = tuning.run({"root": self.root})
+
+        self.assertEqual(len(trials), 2)
+        final_test.assert_called_once()
+        self.assertEqual(
+            sum(bool(cases & test_cases) for cases in transformed_cases), 1
+        )
+        self.assertEqual(threshold_selection.call_count, 2)
+        validation_cases = [
+            set(case_ids(call.args[1])) for call in threshold_selection.call_args_list
+        ]
+        self.assertEqual(validation_cases[0], validation_cases[1])
+        self.assertFalse(validation_cases[0] & test_cases)
+        selection = json.loads((output / "selection.json").read_text())
+        self.assertEqual(selection["trial"], "01")
+        self.assertEqual(method.architecture["width"], candidates[0].width)
+        for filename in (
+            "best_video_tcn.pt",
+            "history.json",
+            "thresholds.json",
+            "splits.csv",
+        ):
+            self.assertEqual(
+                (output / filename).read_bytes(),
+                (output / "trials/01" / filename).read_bytes(),
+            )
+        with (output / "trials.csv").open(newline="") as source:
+            rows = list(csv.DictReader(source))
+        self.assertEqual([row["trial"] for row in rows], ["01", "02"])
+        self.assertEqual(result.predictions.shape[0], len(self.frames.test))
+        self.assertTrue((output / "test/t0_errors.png").is_file())
+        check_checkpoint_split(self.frames, output / "best_video_tcn.pt")
 
     def test_complete_experiment_keeps_test_videos_out_of_threshold_selection(self):
         from experiments.video_tcn import experiment as video_tcn
@@ -312,6 +461,8 @@ class VideoTests(unittest.TestCase):
         )
         self.assertTrue((output / "test/roc_curves.png").is_file())
         self.assertTrue((output / "test/t0_errors.png").is_file())
+        self.assertTrue((output / "loss_curves.png").is_file())
+        self.assertEqual(json.loads((output / "history.json").read_text()), history)
         self.assertEqual(
             check_checkpoint_split(self.videos, output / "best_video_tcn.pt"),
             output / "splits.csv",

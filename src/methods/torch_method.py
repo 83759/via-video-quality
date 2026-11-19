@@ -3,6 +3,7 @@
 import sys
 from functools import partial
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 import torch
@@ -65,10 +66,10 @@ class TorchMethod:
         scores = torch.sigmoid(logits).cpu().numpy()
         return Predictions(scores, (scores >= self.threshold).astype(np.int64))
 
-    def _epoch(self, loader, criterion, optimizer=None) -> float:
+    def _epoch(self, loader, criterion, optimizer=None) -> dict[str, float]:
         training = optimizer is not None
         self.model.train(training)
-        total_loss = 0.0
+        totals = {}
         total_samples = 0
 
         with torch.set_grad_enabled(training), tqdm(
@@ -85,27 +86,32 @@ class TorchMethod:
                 if training:
                     optimizer.zero_grad()
 
-                loss, batch_size = self._batch_loss(batch, criterion)
+                losses, batch_size = self._batch_loss(batch, criterion)
                 if training:
-                    loss.backward()
+                    losses["loss"].backward()
                     optimizer.step()
 
-                total_loss += loss.item() * batch_size
+                for name, loss in losses.items():
+                    totals[name] = totals.get(name, 0.0) + loss.item() * batch_size
                 total_samples += batch_size
                 progress.set_postfix(
-                    loss=f"{total_loss / total_samples:.4f}",
+                    {
+                        name: f"{total / total_samples:.4f}"
+                        for name, total in totals.items()
+                    },
                     refresh=False,
                 )
 
         if total_samples == 0:
             raise ValueError("Training and validation loaders must not be empty")
-        return total_loss / total_samples
+        return {name: total / total_samples for name, total in totals.items()}
 
     def _batch_loss(self, batch, criterion):
+        """Return the optimization loss and optional scalar diagnostics with batch size."""
         images = batch["image"].to(self.device)
         targets = batch["target"][:, self.target_indices].to(self.device)
         logits = self.model(images)
-        return criterion(logits, targets), len(images)
+        return {"loss": criterion(logits, targets)}, len(images)
 
     def fit(
         self,
@@ -116,10 +122,13 @@ class TorchMethod:
         criterion: nn.Module,
         num_epochs: int,
         checkpoint_path: Path,
+        early_stopping_patience: Optional[int] = None,
     ) -> dict:
         """Train using supplied choices, then restore the best validation epoch."""
         if num_epochs < 1:
             raise ValueError("num_epochs must be positive")
+        if early_stopping_patience is not None and early_stopping_patience < 1:
+            raise ValueError("early_stopping_patience must be positive")
         if not len(train_loader) or not len(validation_loader):
             raise ValueError("Training and validation loaders must not be empty")
         criterion = criterion.to(self.device)
@@ -128,22 +137,41 @@ class TorchMethod:
 
         for epoch in range(1, num_epochs + 1):
             print(f"Epoch {epoch:02d}/{num_epochs:02d}", flush=True)
-            train_loss = self._epoch(train_loader, criterion, optimizer)
-            validation_loss = self._epoch(validation_loader, criterion)
-            if not np.isfinite(train_loss) or not np.isfinite(validation_loss):
-                raise ValueError("Training or validation loss is not finite")
-            history["train_loss"].append(train_loss)
-            history["validation_loss"].append(validation_loss)
+            train_losses = self._epoch(train_loader, criterion, optimizer)
+            validation_losses = self._epoch(validation_loader, criterion)
+            summaries = []
+            for phase, losses in (
+                ("train", train_losses),
+                ("validation", validation_losses),
+            ):
+                for name, value in losses.items():
+                    if not np.isfinite(value):
+                        raise ValueError(f"{phase} {name} is not finite")
+                    history.setdefault(f"{phase}_{name}", []).append(value)
+                summary = ", ".join(
+                    f"{name}={value:.4f}" for name, value in losses.items()
+                )
+                summaries.append(f"{phase.capitalize()}: {summary}")
             print(
-                f"Epoch {epoch:02d}/{num_epochs:02d} | "
-                f"Train loss: {train_loss:.4f} | "
-                f"Validation loss: {validation_loss:.4f}",
+                f"Epoch {epoch:02d}/{num_epochs:02d} | " + " | ".join(summaries),
                 flush=True,
             )
+            validation_loss = validation_losses["loss"]
             if validation_loss < best_loss:
                 best_loss = validation_loss
                 self.save(checkpoint_path)
                 history["best_epoch"] = epoch
+
+            if (
+                early_stopping_patience is not None
+                and epoch - history["best_epoch"] >= early_stopping_patience
+            ):
+                print(
+                    f"Early stopping after {epoch} epochs; "
+                    f"restoring epoch {history['best_epoch']}.",
+                    flush=True,
+                )
+                break
 
         self.load(checkpoint_path)
         return history
