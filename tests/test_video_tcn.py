@@ -1,0 +1,350 @@
+"""Video grouping, temporal masking, frozen features, and joint evaluation."""
+
+import contextlib
+import csv
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+import torch
+from PIL import Image
+from torch import nn
+from torch.utils.data import DataLoader, Subset
+from torchvision.models import ResNet18_Weights, resnet18
+
+from data import CervixQualityDataset, TARGET_NAMES, read_t0_annotations
+from experiments.common import case_ids, check_checkpoint_split
+from methods.video_tcn.features import extract_video_features
+from experiments.video_tcn.loss import VideoLoss
+from methods.video_tcn import ResNet18Encoder, VideoTCNMethod
+from methods.video_tcn.model import TemporalCNN, VideoLogits
+from testing import evaluate
+from methods.video_tcn.pipeline import VideoPipeline
+from methods.video_tcn.data import VideoFeatures, pad_videos
+
+
+class FixtureEncoder(nn.Module):
+    cache_key = "fixture-encoder"
+
+    @staticmethod
+    def preprocess(image):
+        pixels = np.array(image.convert("RGB"), dtype=np.float32) / 255
+        return torch.from_numpy(pixels).permute(2, 0, 1)
+
+    def forward(self, images):
+        return images.mean(dim=(1, 2, 3)).unsqueeze(1).repeat(1, 512)
+
+
+class VideoTests(unittest.TestCase):
+    def setUp(self):
+        torch.manual_seed(42)
+        torch.set_num_threads(1)
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        with (self.root / "annotations_frames.csv").open("w", newline="") as output:
+            writer = csv.writer(output)
+            writer.writerow(["case", "frame", *TARGET_NAMES])
+            for case in range(10):
+                directory = self.root / f"case_{case:02d}"
+                directory.mkdir()
+                for frame in range(1, 4 + case % 2):
+                    Image.new("RGB", (16, 16), color=(frame * 40, case * 20, 50)).save(
+                        directory / f"frame_{frame:03d}.jpg"
+                    )
+                    writer.writerow([directory.name, frame, *([frame % 2] * 5)])
+        with (self.root / "annotations_exams.csv").open("w", newline="") as output:
+            writer = csv.writer(output)
+            writer.writerow(["case", "t0"])
+            for case in range(10):
+                writer.writerow([f"case_{case:02d}", "not visible" if case == 0 else 2])
+        self.encoder = FixtureEncoder()
+        self.frames = CervixQualityDataset(self.root, transform=self.encoder.preprocess)
+        features = {
+            f"case_{case:02d}": torch.randn(3 + case % 2, 512) for case in range(10)
+        }
+        self.videos = VideoFeatures(self.frames, features)
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def method(self):
+        return VideoTCNMethod(
+            width=8,
+            dilations=(1, 2),
+            dropout=0.1,
+            threshold=0.5,
+            device=torch.device("cpu"),
+        )
+
+    def test_sequences_keep_shared_holdout_and_actual_frame_numbers(self):
+        grouped_frames = [
+            index for video in self.frames.videos for index in video.indices
+        ]
+        self.assertEqual(sorted(grouped_frames), list(range(len(self.frames))))
+        test_frames = [
+            index for video in self.frames.test_videos for index in video.indices
+        ]
+        self.assertEqual(sorted(test_frames), sorted(self.frames.test.indices))
+        self.assertEqual(
+            set(case_ids(self.frames.test)), set(case_ids(self.videos.test))
+        )
+        self.assertFalse(
+            set(case_ids(self.videos.train)) & set(case_ids(self.videos.test))
+        )
+        self.assertEqual(self.videos[0]["t0"], -1)
+        self.assertEqual(self.videos[1]["t0"], 1)
+        batch = pad_videos([self.videos[0], self.videos[1]])
+        self.assertEqual(batch["features"].shape, (2, 4, 512))
+        self.assertEqual(
+            batch["mask"].tolist(), [[True, True, True, False], [True] * 4]
+        )
+        self.assertEqual(batch["t0"].tolist(), [-1, 1])
+        invalid = self.root / "invalid.csv"
+        invalid.write_text("case,t0\nexample,9\n")
+        with self.assertRaisesRegex(ValueError, "annotated frame"):
+            read_t0_annotations(invalid, {"example": [1, 3, 5]})
+
+    def test_feature_adapter_uses_loaded_annotations_after_source_files_are_removed(
+        self,
+    ):
+        (self.root / "annotations_frames.csv").unlink()
+        (self.root / "annotations_exams.csv").unlink()
+
+        adapted = VideoFeatures(self.frames, self.videos.features)
+        self.assertEqual(adapted[1]["t0"], 1)
+        self.assertEqual(adapted[1]["frame_index"].tolist(), [1, 2, 3, 4])
+        torch.testing.assert_close(adapted[1]["target"], self.videos[1]["target"])
+        self.assertEqual(case_ids(adapted.test), case_ids(self.videos.test))
+
+    def test_padding_does_not_change_valid_predictions(self):
+        model = TemporalCNN(
+            feature_size=512,
+            width=8,
+            dilations=(1, 2, 4),
+            dropout=0,
+            num_labels=5,
+        ).eval()
+        short = torch.randn(1, 3, 512)
+        original = model(short, torch.ones(1, 3, dtype=torch.bool))
+        padded = torch.cat([short, torch.zeros(1, 8, 512)], dim=1)
+        mask = torch.arange(11).unsqueeze(0) < 3
+        output = model(padded, mask)
+        torch.testing.assert_close(output.quality[:, :3], original.quality)
+        torch.testing.assert_close(output.t0[:, :3], original.t0)
+        self.assertTrue(torch.isneginf(output.t0[:, 3:]).all())
+
+    def test_video_pipeline_only_reads_frames_in_the_requested_partition(self):
+        for index in self.frames.train.indices:
+            self.frames.samples[index].image_path.unlink()
+        pipeline = VideoPipeline(
+            self.method(),
+            encoder=self.encoder,
+            cache_dir=self.root / "cache",
+            batch_size=8,
+            num_workers=0,
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = pipeline.predict(self.frames.test)
+        expected = {
+            (self.frames.samples[index].case_id, self.frames.samples[index].frame_index)
+            for index in self.frames.test.indices
+        }
+        self.assertEqual(set(result.identifiers), expected)
+        self.assertEqual(set(result.t0), set(case_ids(self.frames.test)))
+
+    def test_video_pipeline_rejects_partial_sequences(self):
+        pipeline = VideoPipeline(
+            self.method(),
+            encoder=self.encoder,
+            cache_dir=self.root / "cache",
+            batch_size=8,
+            num_workers=0,
+        )
+        partial = Subset(self.frames, [0])
+        with self.assertRaisesRegex(ValueError, "requires all frames"):
+            pipeline.predict(partial)
+
+    def test_joint_loss_ignores_padding_and_missing_events(self):
+        criterion = VideoLoss(positive_weights=torch.ones(5), t0_weight=1)
+        quality = torch.randn(2, 4, 5, requires_grad=True)
+        event = torch.randn(2, 4, requires_grad=True)
+        mask = torch.tensor([[True, True, False, False], [True] * 4])
+        targets = torch.zeros_like(quality)
+        t0 = torch.tensor([-1, 2])
+        logits = VideoLogits(quality, event.masked_fill(~mask, float("-inf")))
+        loss = criterion(logits, targets, t0, mask)
+        changed_quality = quality.detach().clone()
+        changed_quality[~mask] = 1000
+        torch.testing.assert_close(
+            loss, criterion(VideoLogits(changed_quality, logits.t0), targets, t0, mask)
+        )
+        loss.backward()
+        self.assertEqual(quality.grad[~mask].abs().sum().item(), 0)
+        self.assertEqual(event.grad[0].abs().sum().item(), 0)
+        self.assertGreater(event.grad[1].abs().sum().item(), 0)
+        missing = criterion(logits, targets, torch.tensor([-1, -1]), mask)
+        self.assertTrue(torch.isfinite(missing))
+
+    def test_resnet_is_pretrained_frozen_and_stays_in_eval_mode(self):
+        backbone = resnet18(weights=None)
+        with patch(
+            "methods.video_tcn.model.resnet18", return_value=backbone
+        ) as builder:
+            encoder = ResNet18Encoder(ResNet18_Weights.IMAGENET1K_V1)
+        builder.assert_called_once_with(weights=ResNet18_Weights.IMAGENET1K_V1)
+        self.assertTrue(all(not p.requires_grad for p in encoder.parameters()))
+        before = encoder.backbone.bn1.running_mean.clone()
+        encoder.train()
+        features = encoder(torch.randn(2, 3, 32, 32))
+        self.assertEqual(features.shape, (2, 512))
+        self.assertFalse(features.requires_grad)
+        torch.testing.assert_close(before, encoder.backbone.bn1.running_mean)
+
+    def test_feature_cache_reuses_only_matching_sources_and_encoder(self):
+        options = dict(
+            cache_dir=self.root / "cache",
+            batch_size=8,
+            num_workers=0,
+            device=torch.device("cpu"),
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            original = extract_video_features(self.encoder, self.frames, **options)
+            with patch.object(
+                self.encoder, "forward", side_effect=AssertionError("cache miss")
+            ):
+                cached = extract_video_features(self.encoder, self.frames, **options)
+            for case in original:
+                torch.testing.assert_close(original[case], cached[case])
+            self.encoder.cache_key = "new-encoder"
+            with patch.object(
+                self.encoder, "forward", wraps=self.encoder.forward
+            ) as encode:
+                extract_video_features(self.encoder, self.frames, **options)
+                self.assertTrue(encode.called)
+
+    def test_training_checkpoint_roundtrip_and_event_evaluation(self):
+        method = self.method()
+        checkpoint = self.root / "best.pt"
+        criterion = VideoLoss(positive_weights=torch.ones(5), t0_weight=1)
+        with contextlib.redirect_stdout(io.StringIO()):
+            history = method.fit(
+                DataLoader(self.videos.train, batch_size=3, collate_fn=pad_videos),
+                DataLoader(self.videos.test, batch_size=2, collate_fn=pad_videos),
+                optimizer=torch.optim.Adam(method.model.parameters(), lr=0.001),
+                criterion=criterion,
+                num_epochs=2,
+                checkpoint_path=checkpoint,
+            )
+        method.threshold = [0.1, 0.2, 0.3, 0.4, 0.5]
+        method.save(checkpoint)
+        restored = VideoTCNMethod.from_checkpoint(
+            checkpoint, device=torch.device("cpu")
+        )
+        before = method.predict(self.videos[1]["features"])
+        after = restored.predict(self.videos[1]["features"])
+        np.testing.assert_array_equal(before.labels, after.labels)
+        np.testing.assert_allclose(before.t0_scores, after.t0_scores)
+        self.assertAlmostEqual(float(after.t0_scores.sum()), 1, places=6)
+        with contextlib.redirect_stdout(io.StringIO()):
+            pipeline = VideoPipeline(
+                method,
+                encoder=self.encoder,
+                cache_dir=self.root / "cache",
+                batch_size=8,
+                num_workers=0,
+            )
+            selected_frames = list(
+                self.frames.videos[0].indices + self.frames.videos[1].indices
+            )
+            result = evaluate(
+                pipeline,
+                Subset(self.frames, selected_frames),
+                output_dir=self.root / "evaluation",
+                split_name="validation",
+                make_plots=False,
+            )
+        self.assertEqual(result.predictions.shape, (7, 5))
+        self.assertEqual(result.t0_metrics["annotated_videos"], 1)
+        self.assertIn(history["best_epoch"], (1, 2))
+        self.assertTrue((self.root / "evaluation/t0_scores.csv").is_file())
+
+    def test_complete_experiment_keeps_test_videos_out_of_threshold_selection(self):
+        from experiments.video_tcn import experiment as video_tcn
+
+        output = self.root / "run"
+        output.mkdir()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.dict("os.environ", SLURM_CPUS_PER_TASK="2"))
+            stack.enter_context(
+                patch.multiple(
+                    video_tcn,
+                    NUM_EPOCHS=1,
+                    HIDDEN_WIDTH=8,
+                    DILATIONS=(1, 2),
+                    FEATURE_BATCH_SIZE=8,
+                    MAX_DATA_WORKERS=0,
+                    FEATURE_CACHE=self.root / "cache",
+                )
+            )
+            stack.enter_context(
+                patch.object(video_tcn, "create_run_dir", return_value=output)
+            )
+            stack.enter_context(
+                patch.object(video_tcn, "ResNet18Encoder", return_value=self.encoder)
+            )
+            select = stack.enter_context(
+                patch.object(
+                    video_tcn, "tune_thresholds", wraps=video_tcn.tune_thresholds
+                )
+            )
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            method, history, result = video_tcn.run({"root": self.root})
+        validation = select.call_args.args[1]
+        self.assertFalse(set(case_ids(validation)) & set(case_ids(self.videos.test)))
+        self.assertEqual(history["best_epoch"], 1)
+        self.assertEqual(
+            result.predictions.shape[0],
+            sum(len(v["features"]) for v in self.videos.test),
+        )
+        self.assertTrue((output / "test/roc_curves.png").is_file())
+        self.assertTrue((output / "test/t0_errors.png").is_file())
+        self.assertEqual(
+            check_checkpoint_split(self.videos, output / "best_video_tcn.pt"),
+            output / "splits.csv",
+        )
+        settings = json.loads((output / "settings.json").read_text())
+        self.assertTrue(settings["encoder_frozen"])
+        self.assertEqual(len(method.threshold), 5)
+
+        from experiments.video_tcn import evaluate as video_tcn_evaluate
+
+        evaluation_dir = self.root / "checkpoint_evaluation"
+        evaluation_dir.mkdir()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(
+                patch.object(video_tcn_evaluate, "FEATURE_CACHE", self.root / "cache")
+            )
+            stack.enter_context(
+                patch.object(
+                    video_tcn_evaluate, "create_run_dir", return_value=evaluation_dir
+                )
+            )
+            stack.enter_context(
+                patch.object(
+                    video_tcn_evaluate, "ResNet18Encoder", return_value=self.encoder
+                )
+            )
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            reloaded = video_tcn_evaluate.run(
+                {"root": self.root}, checkpoint_path=output / "best_video_tcn.pt"
+            )
+        np.testing.assert_array_equal(result.predictions, reloaded.predictions)
+        self.assertEqual(result.t0_metrics, reloaded.t0_metrics)
+
+
+if __name__ == "__main__":
+    unittest.main()

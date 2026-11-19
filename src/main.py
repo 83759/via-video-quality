@@ -9,9 +9,11 @@ from configuration import load_config
 
 EXPERIMENTS = {
     "cnn": "experiments.cnn.experiment",
-    "branched_cnn": "experiments.branched_cnn",
-    "laplacian": "experiments.laplacian",
-    "dummy": "experiments.dummy",
+    "branched_cnn": "experiments.branched_cnn.experiment",
+    "video_tcn": "experiments.video_tcn.experiment",
+    "video_tcn_evaluate": "experiments.video_tcn.evaluate",
+    "laplacian": "experiments.laplacian.experiment",
+    "dummy": "experiments.dummy.experiment",
     "cnn_evaluate": "experiments.cnn.evaluate",
     "cnn_explain": "experiments.cnn.explain",
 }
@@ -36,13 +38,17 @@ def main() -> None:
     parser.add_argument(
         "--checkpoint",
         type=Path,
-        help="Existing checkpoint for cnn_evaluate or cnn_explain",
+        help="Existing checkpoint for a checkpoint evaluation or explanation experiment",
     )
     args = parser.parse_args()
 
     try:
         config = load_config(args.config)
-        if args.checkpoint and args.experiment not in ("cnn_evaluate", "cnn_explain"):
+        if args.checkpoint and args.experiment not in (
+            "cnn_evaluate",
+            "cnn_explain",
+            "video_tcn_evaluate",
+        ):
             raise ValueError("--checkpoint is only used by checkpoint experiments")
         experiment = import_module(EXPERIMENTS[args.experiment])
         options = {}

@@ -2,6 +2,7 @@
 
 import csv
 import os
+from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
@@ -78,13 +79,72 @@ class FrameAnnotation:
     targets: tuple[float, ...]
 
 
+@dataclass(frozen=True)
+class VideoAnnotation:
+    case_id: str
+    indices: tuple[int, ...]
+    t0_index: int
+
+
+def read_t0_annotations(path: Path, frame_numbers: dict) -> dict[str, int]:
+    """Convert exported frame numbers to positions; -1 means unobserved t0."""
+    annotations = {}
+
+    with path.open(encoding="utf-8-sig", newline="") as source:
+        reader = csv.DictReader(source)
+        if not {"case", "t0"}.issubset(reader.fieldnames or []):
+            raise ValueError("Exam annotations must contain case and t0 columns")
+
+        for row in reader:
+            case_id = row["case"].strip()
+            if case_id not in frame_numbers or case_id in annotations:
+                raise ValueError(f"Unknown or duplicate exam case: {case_id}")
+
+            annotations[case_id] = _find_t0_position(
+                row["t0"].strip(),
+                frame_numbers[case_id],
+                case_id=case_id,
+            )
+
+    missing_cases = set(frame_numbers) - set(annotations)
+    if missing_cases:
+        raise ValueError(f"Missing exam annotations for {len(missing_cases)} videos")
+    return annotations
+
+
+def _find_t0_position(value: str, frame_numbers: list[int], *, case_id: str) -> int:
+    if value.lower() in ("", "not visible"):
+        return -1
+
+    try:
+        return frame_numbers.index(int(value))
+    except ValueError as error:
+        raise ValueError(
+            f"t0 must identify an annotated frame for {case_id}: {value}"
+        ) from error
+
+
+def _partition_indices(samples, test_cases: set[str]) -> tuple[list[int], list[int]]:
+    train_indices = []
+    test_indices = []
+    for index, sample in enumerate(samples):
+        if sample.case_id in test_cases:
+            test_indices.append(index)
+        else:
+            train_indices.append(index)
+    return train_indices, test_indices
+
+
 class CervixQualityDataset(Dataset):
     """Return an RGB image, five binary targets, and frame identifiers.
 
     Images are RGB PIL images at their original size. An optional transform
     adapts each image to the caller's model or preprocessing pipeline.
     The target order is TARGET_NAMES. In particular, roi=1 means ROI absent.
-    Only frames listed in the annotation CSV are included.
+    Only frames listed in the annotation CSV are included. videos contains their
+    ordered membership and optional exam-level t0 annotations. train_videos and
+    test_videos expose those same records using the shared case assignments.
+    Model-specific transforms and feature views adapt these canonical records.
     train and test contain disjoint videos: 85% for experiment development and
     15% for shared testing. Membership depends only on annotations and TEST_SEED.
     """
@@ -96,6 +156,7 @@ class CervixQualityDataset(Dataset):
         root: Path,
         annotations_file: str = "annotations_frames.csv",
         transform: Optional[Callable[[Image.Image], object]] = None,
+        exams_file: str = "annotations_exams.csv",
     ) -> None:
         self.root = Path(root).expanduser().resolve()
 
@@ -113,23 +174,49 @@ class CervixQualityDataset(Dataset):
             [sample.targets for sample in self.samples],
             dtype=torch.float32,
         )
+        self.exams_file = Path(exams_file).expanduser()
+        if not self.exams_file.is_absolute():
+            self.exams_file = self.root / self.exams_file
+        self.videos = self._read_video_annotations()
+        self._create_partitions()
+
+    def _create_partitions(self) -> None:
         cases, case_indices = np.unique(
-            [sample.case_id for sample in self.samples], return_inverse=True
+            [sample.case_id for sample in self.samples],
+            return_inverse=True,
         )
         frame_counts = np.bincount(case_indices)
         positive_counts = np.zeros((len(cases), len(TARGET_NAMES)))
         np.add.at(positive_counts, case_indices, self.targets.numpy())
         test_cases = select_test_cases(cases, frame_counts, positive_counts)
-        test_indices = [
-            i for i, sample in enumerate(self.samples) if sample.case_id in test_cases
-        ]
-        train_indices = [
-            i
-            for i, sample in enumerate(self.samples)
-            if sample.case_id not in test_cases
-        ]
+
+        train_indices, test_indices = _partition_indices(self.samples, test_cases)
         self.train = Subset(self, train_indices)
         self.test = Subset(self, test_indices)
+
+        train_video_indices, test_video_indices = _partition_indices(
+            self.videos, test_cases
+        )
+        self.train_videos = Subset(self.videos, train_video_indices)
+        self.test_videos = Subset(self.videos, test_video_indices)
+
+    def _read_video_annotations(self) -> list[VideoAnnotation]:
+        grouped_indices = defaultdict(list)
+        for index, frame in enumerate(self.samples):
+            grouped_indices[frame.case_id].append(index)
+
+        t0_positions = {case_id: -1 for case_id in grouped_indices}
+        if self.exams_file.is_file():
+            frame_numbers = {
+                case_id: [self.samples[index].frame_index for index in indices]
+                for case_id, indices in grouped_indices.items()
+            }
+            t0_positions = read_t0_annotations(self.exams_file, frame_numbers)
+
+        return [
+            VideoAnnotation(case_id, tuple(indices), t0_positions[case_id])
+            for case_id, indices in grouped_indices.items()
+        ]
 
     def _read_annotations(self) -> list[FrameAnnotation]:
         samples = []
@@ -225,3 +312,29 @@ class CervixQualityDataset(Dataset):
             "frame_index": sample.frame_index,
             "image_path": str(sample.image_path),
         }
+
+
+def dataset_records(dataset):
+    """Return the canonical source and frame records for a dataset or subset."""
+    if isinstance(dataset, Subset):
+        source, records = dataset_records(dataset.dataset)
+        return source, [records[index] for index in dataset.indices]
+    return dataset, dataset.samples
+
+
+def video_records(dataset):
+    """Select complete canonical videos; reject partial clips for sequence models."""
+    source, frames = dataset_records(dataset)
+    selected = {(frame.case_id, frame.frame_index) for frame in frames}
+    videos = []
+    for video in source.videos:
+        members = {
+            (source.samples[index].case_id, source.samples[index].frame_index)
+            for index in video.indices
+        }
+        if not members & selected:
+            continue
+        if not members <= selected:
+            raise ValueError(f"Video pipeline requires all frames of {video.case_id}")
+        videos.append(video)
+    return source, videos

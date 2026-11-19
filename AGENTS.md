@@ -10,12 +10,16 @@ and preserve the separation between architectures, experiments, and evaluation.
 | `src/methods/` | Reusable architectures and their train/predict interfaces. No runnable experiments, dataset splitting, hyperparameter searches, or reporting. |
 | `src/methods/<name>/model.py` | Neural network layers and forward pass. Algorithmic methods may implement their algorithm directly in `method.py`. |
 | `src/methods/<name>/method.py` | Wrap the architecture with preprocessing, prediction, and training/checkpoint support as needed. |
-| `src/methods/base.py` | Common prediction contract. Scores and binary labels follow the method's declared `target_names`. |
+| `src/methods/base.py` | Common tensor predictions and identified dataset predictions, plus the method-pipeline contract. |
+| `src/methods/frame_pipeline.py` | Frame preprocessing, data loading, and dataset inference for image methods. |
+| `src/methods/video_tcn/pipeline.py` | Complete-video adaptation, frozen feature extraction/caching, batching, and dataset inference. |
 | `src/methods/torch_method.py` | Shared PyTorch training, prediction, and checkpoint mechanics. Experiments supply the optimizer, loss, and training settings. |
-| `src/experiments/` | Runnable experiments and playgrounds. Choose architectures, hyperparameters, validation splits, augmentation, searches, and analysis here. Saliency maps and checkpoint evaluation also belong here. |
+| `src/experiments/<name>/experiment.py` | Runnable experiment and its parameter choices. Keep related evaluation, explanation, and loss choices in this subfolder. Configure method-pipeline options here. |
+| `src/experiments/` | Shared experiment helpers and experiment subfolders. No runnable experiments directly in this directory. |
 | `src/experiments/common.py` | Optional helpers for experiments, including validation splitting and saving run settings and case assignments. |
-| `src/testing/` | Common evaluation of a supplied method's predictions: metrics, prediction exports, and plots. No training or parameter/threshold tuning. |
-| `src/data.py` | Annotation loading, label definitions, and the shared train/test split. |
+| `src/testing/` | One evaluator for standardized predictions: ground-truth alignment, metrics, exports, and plots. No model-input adaptation, data loading, or inference loops. |
+| `src/data.py` | Canonical frame and video annotations, t0 labels, and shared train/test assignments. |
+| `src/methods/video_tcn/data.py` | Adapt canonical video records to cached feature tensors and padded batches. No annotation loading or split selection. |
 | `src/configuration.py` | Load dataset paths from `config.json`. Model and experiment parameters belong in Python code. |
 | `src/main.py` | Thin CLI dispatcher. Register runnable experiments in `EXPERIMENTS`; keep their implementation in `src/experiments/`. |
 | `scripts/`, `slurm/`, `mise.toml` | Cluster submission, monitoring, downloads, and resource requests. |
@@ -26,6 +30,27 @@ Methods must not import experiments or testing. Experiments connect methods,
 data, and testing. Keep reusable method mechanics separate from experiment
 choices; do not add a new configuration framework for routine parameters.
 
+Keep one source of dataset records in `data.py`. Methods may provide transforms,
+feature views, and batch collation for those records. They must reuse the shared
+partition assignments rather than rereading annotations or creating a second
+dataset definition. Frame access remains available through `dataset[index]`;
+`dataset.videos`, `train_videos`, and `test_videos` expose the video records.
+Exam-level annotations are optional for frame-only experiments; experiments
+that train on t0 must require them explicitly.
+
+Every method pipeline implements `predict(dataset) -> DatasetPredictions`.
+This result identifies every frame by `(case_id, frame_index)`, declares the
+predicted labels in `target_names`, and contains score and binary-decision arrays
+in that order. Optional `t0` locations map case IDs to predicted frame numbers;
+`t0_scores` aligns with the same frame identifiers. Never return ground truth
+from the prediction pipeline.
+
+Testing calls the pipeline once with the canonical test partition. The pipeline
+owns all preprocessing, feature extraction, sequence grouping, padding, and
+batching. Testing joins predictions to annotations by identifier and rejects
+missing, duplicate, or out-of-partition results. Keep batch sizes, worker counts,
+and cache settings on the method pipeline, not on `testing.test`.
+
 ## Data and evaluation
 
 - `CervixQualityDataset.train` contains 85% of videos and `.test` contains 15%.
@@ -35,12 +60,25 @@ choices; do not add a new configuration framework for routine parameters.
   together to avoid leakage. The current CNN recipe uses a seeded 80/20 video
   shuffle, which does not perform the test split's label balancing.
 - Fit models and choose settings using training and validation data. Use
-  `testing.evaluate` for validation and `testing.test(method, dataset, ...)` for
+  `testing.evaluate` for validation and `testing.test(pipeline, dataset, ...)` for
   final evaluation on `dataset.test`. Do not use test results for grid search or
   threshold selection.
 - Each runnable experiment owns its architecture choice and parameter values;
   experiments must not import other runnable experiments to reuse their settings
   or training procedure. Shared procedures belong in neutral helper modules.
+- `video_tcn` uses a frozen ImageNet ResNet-18 encoder and a temporal CNN over
+  each complete video. Frame quality uses weighted BCE and visible t0 locations
+  use cross-entropy over frame positions. The exported numeric t0 values are
+  matched to 1-based extracted frame numbers; blanks and `not visible` are
+  excluded from event supervision and event metrics. Do not invent timestamps.
+  Settings belong in `src/experiments/video_tcn/experiment.py`; cached image features live
+  under `results/features/resnet18/`, keyed by encoder and source image metadata.
+  Only the temporal model trains. It restores the best combined validation-loss
+  checkpoint before threshold tuning and final testing.
+- All experiments use `src/testing/pipeline.py`. Optional event reports in
+  `src/testing/events.py` export t0 scores, predictions, error metrics, and an
+  error plot without running a model. `video_tcn_evaluate --checkpoint PATH` evaluates saved temporal
+  weights and thresholds with the same frozen encoder and shared test split.
 - The baseline and branched CNN experiments supply their own settings to
   `src/experiments/cnn_training.py`. It restores the best validation checkpoint
   and chooses per-label thresholds maximizing validation F1 before calling the
@@ -65,8 +103,8 @@ choices; do not add a new configuration framework for routine parameters.
 
 ## Adding and running an experiment
 
-Add a reusable method under `src/methods/<name>/`, then an experiment module with
-`run(dataset_config)` under `src/experiments/`. Register its name in
+Add a reusable method under `src/methods/<name>/`, then define
+`run(dataset_config)` in `src/experiments/<name>/experiment.py`. Register its name in
 `src/main.py`. Reuse the shared test pipeline instead of implementing metrics in
 each experiment.
 

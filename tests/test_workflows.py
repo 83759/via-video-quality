@@ -26,6 +26,7 @@ from experiments.common import (
     targets,
 )
 from methods.base import Predictions
+from methods.frame_pipeline import FramePipeline
 from methods.branched_cnn import BranchedCNNMethod
 from methods.cnn import CNNMethod
 from methods.laplacian.method import LaplacianMethod
@@ -156,15 +157,13 @@ class WorkflowTests(unittest.TestCase):
 
     def test_testing_reports_only_supported_labels_and_saves_plots(self):
         method = LaplacianMethod(image_size=(224, 224), threshold=100)
-        dataset = self.dataset(method)
+        dataset = CervixQualityDataset(self.root)
         output = self.root / "evaluation"
         with contextlib.redirect_stdout(io.StringIO()):
             result = evaluate_test_set(
-                method,
+                FramePipeline(method, batch_size=5, num_workers=0),
                 dataset,
                 output_dir=output,
-                batch_size=5,
-                num_workers=0,
             )
         self.assertEqual(result.target_names, ("blurry",))
         self.assertEqual(result.metrics[0]["accuracy"], 1)
@@ -197,12 +196,10 @@ class WorkflowTests(unittest.TestCase):
         ):
             with contextlib.redirect_stdout(io.StringIO()):
                 result = evaluate(
-                    method,
+                    FramePipeline(method, batch_size=4, num_workers=0),
                     dataset,
                     output_dir=self.root / "reordered",
                     split_name="validation",
-                    batch_size=4,
-                    num_workers=0,
                     make_plots=False,
                 )
         np.testing.assert_array_equal(
@@ -329,7 +326,8 @@ class WorkflowTests(unittest.TestCase):
         torch.testing.assert_close(model(images), expected)
 
     def test_branched_experiment_trains_saves_and_tests_shared_holdout(self):
-        from experiments import branched_cnn, cnn_training
+        from experiments import cnn_training
+        from experiments.branched_cnn import experiment as branched_cnn
 
         output = self.root / "branched_run"
         output.mkdir()

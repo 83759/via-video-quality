@@ -12,13 +12,14 @@ from torch.utils.data import Subset
 from data import CervixQualityDataset
 
 
-def load_dataset(dataset_config, transform=None):
+def load_dataset(dataset_config, transform=None, *, exams_file="annotations_exams.csv"):
     return CervixQualityDataset(
         root=dataset_config["root"],
         annotations_file=dataset_config.get(
             "annotations_file", "annotations_frames.csv"
         ),
         transform=transform,
+        exams_file=exams_file,
     )
 
 

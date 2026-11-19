@@ -69,7 +69,7 @@ class TorchMethod:
         training = optimizer is not None
         self.model.train(training)
         total_loss = 0.0
-        total_frames = 0
+        total_samples = 0
 
         with torch.set_grad_enabled(training), tqdm(
             loader,
@@ -82,23 +82,30 @@ class TorchMethod:
             disable=False,
         ) as progress:
             for batch in progress:
-                images = batch["image"].to(self.device)
-                targets = batch["target"][:, self.target_indices].to(self.device)
                 if training:
                     optimizer.zero_grad()
-                loss = criterion(self.model(images), targets)
+
+                loss, batch_size = self._batch_loss(batch, criterion)
                 if training:
                     loss.backward()
                     optimizer.step()
-                total_loss += loss.item() * len(images)
-                total_frames += len(images)
+
+                total_loss += loss.item() * batch_size
+                total_samples += batch_size
                 progress.set_postfix(
-                    loss=f"{total_loss / total_frames:.4f}", refresh=False
+                    loss=f"{total_loss / total_samples:.4f}",
+                    refresh=False,
                 )
 
-        if total_frames == 0:
+        if total_samples == 0:
             raise ValueError("Training and validation loaders must not be empty")
-        return total_loss / total_frames
+        return total_loss / total_samples
+
+    def _batch_loss(self, batch, criterion):
+        images = batch["image"].to(self.device)
+        targets = batch["target"][:, self.target_indices].to(self.device)
+        logits = self.model(images)
+        return criterion(logits, targets), len(images)
 
     def fit(
         self,

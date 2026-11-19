@@ -21,6 +21,7 @@ from experiments.common import (
     load_split,
     save_settings,
 )
+from methods.frame_pipeline import FrameInputs, FramePipeline
 from testing import test
 
 
@@ -141,9 +142,11 @@ def plot_attribution_panel(
 def run(dataset_config: dict, checkpoint_path: Path = CHECKPOINT):
     method = build_method(torch.device("cpu"))
     method.load(checkpoint_path)
-    dataset = load_dataset(dataset_config, method.preprocess)
+    dataset = load_dataset(dataset_config)
     split_path = check_checkpoint_split(dataset, checkpoint_path)
-    validation = load_split(dataset, split_path, "validation")
+    validation = FrameInputs(
+        load_split(dataset, split_path, "validation"), method.preprocess
+    )
     output_dir = create_run_dir("cnn_explain")
     save_settings(
         output_dir / "settings.json",
@@ -155,6 +158,7 @@ def run(dataset_config: dict, checkpoint_path: Path = CHECKPOINT):
         },
     )
 
+    thresholds = np.broadcast_to(method.threshold, (len(method.target_names),))
     for name in DEFECTS_TO_ANALYZE:
         index = method.target_names.index(name)
         candidate = None
@@ -186,16 +190,14 @@ def run(dataset_config: dict, checkpoint_path: Path = CHECKPOINT):
             case_id=candidate["case_id"],
             frame_index=candidate["frame_index"],
             output_path=output_dir / f"attribution_{name}.png",
-            threshold=method.threshold,
+            threshold=float(thresholds[index]),
         )
 
     primary = output_dir / "attribution_reflections.png"
     if primary.is_file():
         shutil.copyfile(primary, output_dir / "attribution.png")
     return test(
-        method,
+        FramePipeline(method, batch_size=BATCH_SIZE, num_workers=NUM_WORKERS),
         dataset,
         output_dir=output_dir / "test",
-        batch_size=BATCH_SIZE,
-        num_workers=NUM_WORKERS,
     )

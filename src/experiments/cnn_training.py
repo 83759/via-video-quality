@@ -6,7 +6,6 @@ from pathlib import Path
 
 import torch
 from torch import nn
-from torch.utils.data import DataLoader
 
 from experiments.common import (
     create_run_dir,
@@ -17,6 +16,7 @@ from experiments.common import (
     targets,
 )
 from experiments.thresholds import tune_thresholds
+from methods.frame_pipeline import FramePipeline
 from testing import test
 
 
@@ -44,7 +44,7 @@ def run_training(
     method = method_factory()
     num_workers = _configure_workers(method.device, settings.max_data_workers)
 
-    dataset = load_dataset(dataset_config, method.preprocess)
+    dataset = load_dataset(dataset_config)
     train_set, validation_set = split_cases(
         dataset.train,
         train_ratio=settings.train_ratio,
@@ -71,11 +71,9 @@ def run_training(
     )
 
     result = test(
-        method,
+        FramePipeline(method, batch_size=settings.batch_size, num_workers=num_workers),
         dataset,
         output_dir=output_dir / "test",
-        batch_size=settings.batch_size,
-        num_workers=num_workers,
     )
     return method, history, result
 
@@ -136,14 +134,13 @@ def _fit_and_tune(
         weight_decay=settings.weight_decay,
     )
 
-    loader_options = {
-        "batch_size": settings.batch_size,
-        "num_workers": num_workers,
-        "pin_memory": method.device.type == "cuda",
-        "persistent_workers": num_workers > 0,
-    }
-    train_loader = DataLoader(train_set, shuffle=True, **loader_options)
-    validation_loader = DataLoader(validation_set, shuffle=False, **loader_options)
+    pipeline = FramePipeline(
+        method,
+        batch_size=settings.batch_size,
+        num_workers=num_workers,
+    )
+    train_loader = pipeline.loader(train_set, shuffle=True, persistent_workers=True)
+    validation_loader = pipeline.loader(validation_set, persistent_workers=True)
 
     checkpoint_path = output_dir / "best_cnn.pt"
     history = method.fit(

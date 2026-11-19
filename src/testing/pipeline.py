@@ -1,13 +1,15 @@
-"""Evaluate a fitted method without choosing splits or tuning its parameters."""
+"""Evaluate standardized method predictions against the reserved dataset."""
 
 import csv
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
-from torch.utils.data import DataLoader, Subset
 
-from methods.base import Method
+from data import dataset_records, video_records
+from methods.base import DatasetPredictions, PredictionPipeline
+from testing.events import save_t0_evaluation
 from testing.metrics import compute_metrics, save_metrics
 
 
@@ -18,82 +20,103 @@ class EvaluationResult:
     predictions: np.ndarray
     scores: np.ndarray
     metrics: list[dict]
+    t0_metrics: Optional[dict] = None
 
 
-def test(method: Method, dataset, **options) -> EvaluationResult:
-    """Always use the dataset-owned test partition for final comparisons."""
-    return evaluate(method, dataset.test, split_name="test", **options)
+def test(pipeline: PredictionPipeline, dataset, **options) -> EvaluationResult:
+    """Pass only the dataset-owned test partition to the method pipeline."""
+    return evaluate(pipeline, dataset.test, split_name="test", **options)
 
 
 def evaluate(
-    method: Method,
+    pipeline: PredictionPipeline,
     dataset,
     *,
     output_dir: Path,
     split_name: str,
-    batch_size: int,
-    num_workers: int,
-    progress_interval: int = 100,
     make_plots: bool = True,
 ) -> EvaluationResult:
-    """Test predictions on the supplied dataset, preprocessed for this method.
-
-    The caller owns the split, preprocessing, and fitted method. Scores may be
-    probabilities or ranking scores; binary decisions come from the method.
-    """
     if not len(dataset):
         raise ValueError("Cannot evaluate an empty dataset")
-    if progress_interval < 1:
-        raise ValueError("progress_interval must be positive")
-    target_names = tuple(method.target_names)
-    if not target_names or len(set(target_names)) != len(target_names):
-        raise ValueError("Method targets must be non-empty and unique")
-    source = dataset
-    while isinstance(source, Subset):
-        source = source.dataset
-    target_indices = [source.target_names.index(name) for name in target_names]
 
-    loader = DataLoader(
-        dataset,
-        batch_size=batch_size,
-        num_workers=num_workers,
-        shuffle=False,
+    predictions = pipeline.predict(dataset)
+    targets = _align_targets(dataset, predictions)
+    event_targets = _validate_t0(dataset, predictions)
+    result = save_evaluation(
+        predictions.target_names,
+        targets,
+        predictions.labels,
+        predictions.scores,
+        predictions.identifiers,
+        output_dir=output_dir,
+        split_name=split_name,
+        make_plots=make_plots,
     )
-    all_targets = []
-    all_predictions = []
-    all_scores = []
-    identifiers = []
-    processed = 0
-    print(f"{split_name}: processed 0/{len(dataset)} frames (0.0%)", flush=True)
+    if event_targets is not None:
+        result.t0_metrics = save_t0_evaluation(
+            predictions,
+            event_targets,
+            output_dir=Path(output_dir),
+            make_plots=make_plots,
+        )
+    return result
 
-    for batch in loader:
-        prediction = method.predict(batch["image"])
-        targets = batch["target"][:, target_indices].cpu().numpy()
-        if (
-            prediction.labels.shape != targets.shape
-            or prediction.scores.shape != targets.shape
-        ):
-            raise ValueError("Method prediction shape does not match its target labels")
-        all_targets.append(targets)
-        all_predictions.append(prediction.labels)
-        all_scores.append(prediction.scores)
-        identifiers.extend(zip(batch["case_id"], batch["frame_index"].tolist()))
 
-        previous = processed
-        processed += len(targets)
-        if (
-            processed == len(dataset)
-            or processed // progress_interval > previous // progress_interval
-        ):
-            print(
-                f"{split_name}: processed {processed}/{len(dataset)} frames "
-                f"({processed / len(dataset):.1%})",
-                flush=True,
-            )
+def _align_targets(dataset, predictions: DatasetPredictions) -> np.ndarray:
+    source, frames = dataset_records(dataset)
+    names = tuple(predictions.target_names)
+    if not names or len(set(names)) != len(names):
+        raise ValueError("Prediction targets must be non-empty and unique")
+    columns = [source.target_names.index(name) for name in names]
+    expected = {(frame.case_id, frame.frame_index): frame.targets for frame in frames}
+    identifiers = predictions.identifiers
+    if len(identifiers) != len(expected) or set(identifiers) != set(expected):
+        raise ValueError("Predictions must identify every dataset frame exactly once")
+    return np.array([expected[identifier] for identifier in identifiers])[:, columns]
 
-    targets = np.concatenate(all_targets)
-    predictions = np.concatenate(all_predictions)
-    scores = np.concatenate(all_scores)
+
+def _validate_t0(dataset, predictions: DatasetPredictions):
+    if predictions.t0_scores is None:
+        if predictions.t0:
+            raise ValueError("t0 locations require t0 scores")
+        return None
+    if (
+        predictions.t0_scores.shape != (len(predictions.identifiers),)
+        or not np.isfinite(predictions.t0_scores).all()
+    ):
+        raise ValueError("t0 scores must be finite and aligned with frame predictions")
+
+    source, videos = video_records(dataset)
+    if set(predictions.t0) != {video.case_id for video in videos}:
+        raise ValueError(
+            "t0 predictions must identify every dataset video exactly once"
+        )
+    identifiers = set(predictions.identifiers)
+    targets = {}
+    for video in videos:
+        predicted_frame = predictions.t0[video.case_id]
+        if (video.case_id, predicted_frame) not in identifiers:
+            raise ValueError("Predicted t0 must identify a frame in its video")
+        targets[video.case_id] = (
+            source.samples[video.indices[video.t0_index]].frame_index
+            if video.t0_index >= 0
+            else None
+        )
+    return targets
+
+
+def save_evaluation(
+    target_names,
+    targets,
+    predictions,
+    scores,
+    identifiers,
+    *,
+    output_dir: Path,
+    split_name: str,
+    make_plots: bool = True,
+) -> EvaluationResult:
+    """Write the same frame metrics and plots for frame and sequence methods."""
     metrics = compute_metrics(targets, predictions, scores, target_names)
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
