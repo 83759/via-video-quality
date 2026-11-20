@@ -21,10 +21,11 @@ def extract_video_features(
     num_workers: int,
     device: torch.device,
 ) -> dict[str, torch.Tensor]:
+    encoder_name = "DINOv2" if "dinov2" in getattr(encoder, "cache_key", "") else "ResNet"
     fingerprint = _feature_fingerprint(encoder, frames)
     cache_path = Path(cache_dir) / f"{fingerprint}.pt"
     if cache_path.is_file():
-        print(f"Loading cached ResNet features: {cache_path}", flush=True)
+        print(f"Loading cached {encoder_name} features: {cache_path}", flush=True)
         return torch.load(cache_path, map_location="cpu", weights_only=True)
 
     encoder.to(device).eval()
@@ -35,19 +36,19 @@ def extract_video_features(
         pin_memory=device.type == "cuda",
         shuffle=False,
     )
-    features = _encode_frames(encoder, loader, device=device)
+    features = _encode_frames(encoder, loader, device=device, encoder_name=encoder_name)
     _save_feature_cache(features, cache_path)
     return features
 
 
 def _encode_frames(
-    encoder, loader: DataLoader, *, device: torch.device
+    encoder, loader: DataLoader, *, device: torch.device, encoder_name: str = "ResNet"
 ) -> dict[str, torch.Tensor]:
     grouped = defaultdict(list)
 
     with torch.inference_mode(), tqdm(
         loader,
-        desc="ResNet features",
+        desc=f"{encoder_name} features",
         file=sys.stdout,
         mininterval=0.5,
         ncols=100,
