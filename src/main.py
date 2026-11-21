@@ -37,6 +37,11 @@ def main() -> None:
         help="Experiment to execute; --method is a compatibility alias",
     )
     parser.add_argument(
+        "--final-test",
+        action="store_true",
+        help="Explicitly evaluate the held-out test set after model selection",
+    )
+    parser.add_argument(
         "--checkpoint",
         type=Path,
         help="Existing checkpoint for a checkpoint evaluation or explanation experiment",
@@ -44,6 +49,11 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
+        if args.experiment in ("cnn_evaluate", "video_tcn_evaluate", "laplacian"):
+            if not args.final_test:
+                raise ValueError(f"{args.experiment} requires --final-test")
+        if args.experiment == "dummy" and args.final_test:
+            raise ValueError("dummy is a development-only infrastructure smoke check")
         config = load_config(args.config)
         if args.checkpoint and args.experiment not in (
             "cnn_evaluate",
@@ -52,7 +62,7 @@ def main() -> None:
         ):
             raise ValueError("--checkpoint is only used by checkpoint experiments")
         experiment = import_module(EXPERIMENTS[args.experiment])
-        options = {}
+        options = {} if args.experiment == "dummy" else {"final_test": args.final_test}
         if args.checkpoint is not None:
             options["checkpoint_path"] = args.checkpoint
         experiment.run(config["dataset"], **options)

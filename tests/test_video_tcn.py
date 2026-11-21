@@ -321,6 +321,7 @@ class VideoTests(unittest.TestCase):
         self.assertTrue((self.root / "evaluation/t0_scores.csv").is_file())
 
     def test_tuning_tests_only_the_selected_checkpoint_after_all_trials(self):
+        from experiments import common
         from experiments.video_tcn_tune import experiment as tuning
 
         output = self.root / "tuning"
@@ -385,10 +386,10 @@ class VideoTests(unittest.TestCase):
                 patch.object(tuning, "tune_thresholds", wraps=tuning.tune_thresholds)
             )
             final_test = stack.enter_context(
-                patch.object(tuning, "test", wraps=tuning.test)
+                patch.object(common, "test", wraps=common.test)
             )
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
-            method, trials, result = tuning.run({"root": self.root})
+            method, trials, result = tuning.run({"root": self.root}, final_test=True)
 
         self.assertEqual(len(trials), 2)
         final_test.assert_called_once()
@@ -451,7 +452,9 @@ class VideoTests(unittest.TestCase):
                 )
             )
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
-            method, history, result = video_tcn.run({"root": self.root})
+            method, history, result = video_tcn.run(
+                {"root": self.root}, final_test=True
+            )
         validation = select.call_args.args[1]
         self.assertFalse(set(case_ids(validation)) & set(case_ids(self.videos.test)))
         self.assertEqual(history["best_epoch"], 1)
@@ -491,7 +494,9 @@ class VideoTests(unittest.TestCase):
             )
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             reloaded = video_tcn_evaluate.run(
-                {"root": self.root}, checkpoint_path=output / "best_video_tcn.pt"
+                {"root": self.root},
+                checkpoint_path=output / "best_video_tcn.pt",
+                final_test=True,
             )
         np.testing.assert_array_equal(result.predictions, reloaded.predictions)
         self.assertEqual(result.t0_metrics, reloaded.t0_metrics)

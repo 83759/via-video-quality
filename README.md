@@ -10,18 +10,82 @@ cp config.example.json config.json
 Set your SCITAS SSH details in `.env` and the dataset directory in
 `config.json`. Both files are ignored by Git.
 
+Training defaults to development mode. The existing case partitions, training,
+validation-loss checkpoint selection, and validation-F1 threshold selection are
+unchanged. These commands produce fitted validation diagnostics without reading
+held-out test images or making test predictions:
+
+```sh
+python src/main.py --experiment cnn --config config.json
+python src/main.py --experiment branched_cnn --config config.json
+python src/main.py --experiment video_tcn --config config.json
+python src/main.py --experiment video_tcn_tune --config config.json
+```
+
+Runs retain their checkpoints, histories, thresholds, settings, and `splits.csv`.
+Metrics, predictions, and plots go under `validation/`. Settings record
+`final_test: false` and `validation_metrics: "development_fitted"`. Validation
+examples select checkpoints, thresholds, and tuning candidates, so these metrics
+are development/fitted results, not unbiased evidence of generalization or of
+threshold-tuning improvements.
+
+The third value returned by training/search `run()` is the validation result by
+default, or the test result when final testing is explicitly enabled.
+
+Only after freezing the experimental protocol, explicitly opt into final testing:
+
+```sh
+python src/main.py --experiment cnn --config config.json --final-test
+python src/main.py --experiment branched_cnn --config config.json --final-test
+python src/main.py --experiment video_tcn --config config.json --final-test
+python src/main.py --experiment video_tcn_tune --config config.json --final-test
+```
+
+The flag records `final_test: true`, retains validation diagnostics, and adds
+separate `test/` predictions and metrics using the selected checkpoint and saved
+thresholds. Tuning ranks candidates by validation loss and tests only its winner.
+These training commands start a fresh training run; `video_tcn_tune` reruns the
+search. `--final-test` does not load an earlier run or resume training, and
+training commands reject `--checkpoint`. To test an already selected checkpoint
+without retraining, use the standalone evaluation commands below.
+Repeated final-test evaluation used to choose models or settings invalidates the
+independence of the holdout; use validation during development.
+
+Standalone checkpoint evaluation loads saved weights and thresholds without
+training or threshold tuning, and also requires explicit opt-in:
+
+```sh
+python src/main.py --experiment cnn_evaluate --checkpoint PATH/best_cnn.pt --final-test
+python src/main.py --experiment video_tcn_evaluate --checkpoint PATH/best_video_tcn.pt --final-test
+```
+
+Keep `splits.csv` beside the checkpoint. `cnn_evaluate` currently supports the
+standard CNN architecture. `cnn_explain --checkpoint PATH/best_cnn.pt` produces
+saliency and fitted validation diagnostics by default; append `--final-test` only
+when final testing is intended. The fixed Laplacian test baseline likewise requires
+`--experiment laplacian --final-test`.
+
 Run these submission commands in Bash (Git Bash on Windows). Set `dataset.root`
-to a dataset path accessible on Jed. Submit the CNN experiment:
+to a dataset path accessible on Jed. Submit development training:
 
 ```sh
 ./scripts/submit.sh src/main.py --batch slurm/jed.sbatch --config config.json -- --experiment cnn
 ```
 
-For an explicit untrained dummy smoke baseline on the same dataset:
+For an explicitly requested final evaluation, forward the flag after `--`:
+
+```sh
+./scripts/submit.sh src/main.py --batch slurm/jed.sbatch --config config.json -- --experiment cnn --final-test
+```
+
+For an untrained infrastructure smoke check using development cases:
 
 ```sh
 ./scripts/submit.sh src/main.py --batch slurm/jed.sbatch --config config.json -- --experiment dummy
 ```
+
+Dummy checks remain flag-free and write their existing output layout; they do
+not predict held-out cases. They are execution checks, not clinical evidence.
 
 The script creates the remote `.venv`, installs dependencies, and streams output.
 Keep the terminal open while it runs. Each experiment registers its exact run
@@ -51,13 +115,17 @@ results/<job-id>/
     splits.csv
     thresholds.json
     best_cnn.pt
-    test/
+    validation/
       predictions.csv
       metrics_summary.csv
       roc_curves.png
       confusion_matrices.png
       metrics_bar_chart.png
 ```
+
+With `--final-test`, the run also contains `test/` with the same evaluation
+layout. Complete run directories are retrieved as before, including tuning
+trials; no submission or download flags need to change.
 
 Other experiments retain their own output structure inside their registered run.
 Files outside registered runs are not attributed to a job or copied into the

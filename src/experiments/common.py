@@ -10,6 +10,37 @@ import numpy as np
 from torch.utils.data import Subset
 
 from data import CervixQualityDataset
+from testing import evaluate, test
+
+
+def evaluation_settings(final_test: bool) -> dict:
+    return {
+        "final_test": final_test,
+        "validation_metrics": "development_fitted",
+        "validation_note": (
+            "Validation is used for checkpoint, threshold, or candidate selection; "
+            "these metrics are not an independent estimate of generalization."
+        ),
+    }
+
+
+def require_final_test(final_test: bool) -> None:
+    if not final_test:
+        raise ValueError("Held-out test evaluation requires explicit --final-test")
+
+
+def evaluate_run(pipeline, dataset, validation, *, output_dir, final_test=False):
+    """Report fitted development diagnostics, then optionally the held-out test."""
+    result = evaluate(
+        pipeline,
+        validation,
+        output_dir=output_dir / "validation",
+        split_name="development/fitted validation",
+    )
+    if final_test:
+        print("Explicit final-test evaluation requested", flush=True)
+        result = test(pipeline, dataset, output_dir=output_dir / "test")
+    return result
 
 
 def load_dataset(dataset_config, transform=None, *, exams_file="annotations_exams.csv"):

@@ -7,7 +7,10 @@ from torchvision.models import ResNet18_Weights
 
 from experiments.common import (
     create_run_dir,
+    evaluate_run,
+    evaluation_settings,
     load_dataset,
+    load_split,
     save_settings,
     save_splits,
 )
@@ -20,7 +23,6 @@ from experiments.video_tcn.training import (
 )
 from methods.video_tcn import ResNet18Encoder, VideoTCNMethod
 from methods.video_tcn.pipeline import VideoPipeline
-from testing import test
 
 
 NUM_EPOCHS = 20
@@ -41,7 +43,7 @@ FEATURE_CACHE = Path("results/features/resnet18")
 EXAMS_FILE = "annotations_exams.csv"
 
 
-def run(dataset_config: dict):
+def run(dataset_config: dict, *, final_test: bool = False):
     torch.manual_seed(SEED)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     num_workers = configure_workers(device, max_workers=MAX_DATA_WORKERS)
@@ -64,7 +66,7 @@ def run(dataset_config: dict):
         batch_size=FEATURE_BATCH_SIZE,
         num_workers=num_workers,
     )
-    features = pipeline.transform(dataset)
+    features = pipeline.transform(dataset.train)
     train_set, validation_set = split_development_videos(
         features, train_ratio=TRAIN_RATIO, seed=SEED
     )
@@ -75,7 +77,8 @@ def run(dataset_config: dict):
         test=dataset.test,
     )
 
-    _save_experiment_settings(output_dir, method)
+    validation_frames = load_split(dataset, output_dir / "splits.csv", "validation")
+    _save_experiment_settings(output_dir, method, final_test=final_test)
     history = _train(pipeline, train_set, validation_set, output_dir)
     save_loss_diagnostics(history, output_dir, t0_weight=T0_LOSS_WEIGHT)
     threshold_selection = tune_thresholds(
@@ -86,10 +89,12 @@ def run(dataset_config: dict):
     method.save(output_dir / "best_video_tcn.pt")
     save_settings(output_dir / "thresholds.json", threshold_selection)
 
-    result = test(
+    result = evaluate_run(
         pipeline,
         dataset,
-        output_dir=output_dir / "test",
+        validation_frames,
+        output_dir=output_dir,
+        final_test=final_test,
     )
     return method, history, result
 
@@ -128,10 +133,13 @@ def _train(
     )
 
 
-def _save_experiment_settings(output_dir: Path, method: VideoTCNMethod) -> None:
+def _save_experiment_settings(
+    output_dir: Path, method: VideoTCNMethod, *, final_test: bool
+) -> None:
     save_settings(
         output_dir / "settings.json",
         {
+            **evaluation_settings(final_test),
             "method": type(method).__name__,
             "encoder": "ResNet18_Weights.IMAGENET1K_V1",
             "encoder_frozen": True,

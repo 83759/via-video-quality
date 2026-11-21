@@ -267,6 +267,7 @@ class WorkflowTests(unittest.TestCase):
         np.testing.assert_allclose(restored.predict(images).scores, expected.scores)
 
     def test_cnn_releases_training_workers_before_testing(self):
+        from experiments import common
         from experiments import cnn_training
         from experiments.cnn import experiment
 
@@ -287,10 +288,10 @@ class WorkflowTests(unittest.TestCase):
                 patch.object(cnn_training, "create_run_dir", return_value=self.root)
             )
             test_call = stack.enter_context(
-                patch.object(cnn_training, "test", side_effect=check_workers_and_test)
+                patch.object(common, "test", side_effect=check_workers_and_test)
             )
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
-            _, history, result = experiment.run({"root": self.root})
+            _, history, result = experiment.run({"root": self.root}, final_test=True)
 
         test_call.assert_called_once()
         self.assertEqual(history["best_epoch"], 1)
@@ -346,7 +347,9 @@ class WorkflowTests(unittest.TestCase):
                 patch.object(cnn_training, "create_run_dir", return_value=output)
             )
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
-            method, history, result = branched_cnn.run({"root": self.root})
+            method, history, result = branched_cnn.run(
+                {"root": self.root}, final_test=True
+            )
             restored = branched_cnn.build_method(device=torch.device("cpu"))
 
         create_run.assert_called_once_with("branched_cnn")
@@ -481,7 +484,12 @@ class WorkflowTests(unittest.TestCase):
                     explain, "plot_attribution_panel", wraps=explain.plot_attribution_panel
                 )
             )
-            stack.enter_context(patch.object(explain, "test"))
+            stack.enter_context(
+                patch(
+                    "experiments.common.test",
+                    side_effect=AssertionError("Saliency must not evaluate test by default"),
+                )
+            )
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             explain.run({"root": self.root}, checkpoint_path=checkpoint)
 
