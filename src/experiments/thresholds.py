@@ -27,15 +27,20 @@ def select_thresholds(targets, scores, defaults):
     return thresholds.tolist()
 
 
-def tune_thresholds(method, validation_loader):
+def tune_thresholds(method, validation_loader, *, input_key="image"):
     """Set thresholds on a fitted method and return a readable selection record."""
     targets = []
     scores = []
     for batch in validation_loader:
         targets.append(batch["target"][:, method.target_indices].numpy())
-        scores.append(method.predict(batch["image"]).scores)
+        scores.append(method.predict(batch[input_key]).scores)
     targets = np.concatenate(targets)
     scores = np.concatenate(scores)
+    return set_validation_thresholds(method, targets, scores)
+
+
+def set_validation_thresholds(method, targets, scores):
+    """Apply validation-selected thresholds and record the selection results."""
     method.threshold = select_thresholds(targets, scores, method.threshold)
 
     record = {}

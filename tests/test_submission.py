@@ -174,7 +174,7 @@ class SubmissionTests(unittest.TestCase):
         )
         executable.chmod(0o755)
 
-    def run_submission(self, *arguments, job_status=0):
+    def run_submission(self, *arguments, job_status=0, use_config_paths=False):
         command = [
             bash_executable(),
             shell_path(REPOSITORY / "scripts" / "submit.sh"),
@@ -182,15 +182,16 @@ class SubmissionTests(unittest.TestCase):
               for argument in arguments],
             "--env",
             shell_path(self.config),
-            "--remote-dir",
-            shell_path(self.remote),
-            "--log-dir",
-            shell_path(self.logs),
             "--results-dir",
             shell_path(self.destination.parent),
             "--python",
             shell_path(sys.executable),
         ]
+        if not use_config_paths:
+            command.extend(
+                ["--remote-dir", shell_path(self.remote),
+                 "--log-dir", shell_path(self.logs)]
+            )
         return subprocess.run(
             command,
             env=dict(self.environment, FIXTURE_JOB_STATUS=str(job_status)),
@@ -198,6 +199,66 @@ class SubmissionTests(unittest.TestCase):
             text=True,
             timeout=60,
         )
+
+    def test_successful_setup_logs_are_saved_without_being_displayed(self):
+        self.create_run()
+        self.setup_submission()
+        message = "Installing environment dependencies"
+        self.environment["FIXTURE_SETUP_LOG"] = message
+        result = self.run_submission("--resume", "314")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn(message, result.stdout + result.stderr)
+        self.assertEqual((self.destination / "resume.log").read_text(), message + "\n")
+
+    def test_resume_uses_configured_paths_and_command_line_overrides(self):
+        self.create_run()
+        self.setup_submission()
+        with self.config.open("a", newline="\n") as config:
+            config.write(f"REMOTE_DIR={shlex.quote(shell_path(self.remote))}\n")
+            config.write(f"REMOTE_LOG_DIR={shlex.quote(shell_path(self.logs))}\n")
+
+        result = self.run_submission("--resume", "314", use_config_paths=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((self.destination / "job.json").is_file())
+
+        with self.config.open("a", newline="\n") as config:
+            config.write("REMOTE_DIR=/unused\nREMOTE_LOG_DIR=/unused\n")
+        result = self.run_submission("--resume", "314")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_cancel_sends_only_job_id_and_propagates_failure(self):
+        self.setup_submission()
+        cancelled_job = self.root / "cancelled_job"
+        scancel = self.binary_dir / "scancel"
+        scancel.write_text(
+            "#!/usr/bin/env bash\n"
+            f"printf '%s\\n' \"$@\" > {shlex.quote(shell_path(cancelled_job))}\n"
+            'exit "${FIXTURE_JOB_STATUS:-0}"\n',
+            newline="\n",
+        )
+        scancel.chmod(0o755)
+
+        for status in (0, 1):
+            with self.subTest(status=status):
+                result = self.run_submission("--cancel", "314", job_status=status)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(cancelled_job.read_text(), "314\n")
+                self.assertEqual("Cancellation requested" in result.stdout, status == 0)
+        self.assertFalse(self.destination.exists())
+
+    def test_cancel_rejects_invalid_ids_and_conflicting_actions(self):
+        self.setup_submission()
+        for arguments in (
+            ("--cancel", "0"),
+            ("--cancel", "--all"),
+            ("--cancel", "314; echo unexpected"),
+            ("--cancel", "314", "--resume", "314"),
+            ("--cancel", "314", "--batch", "anything.sbatch"),
+        ):
+            with self.subTest(arguments=arguments):
+                result = self.run_submission(*arguments)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("Cancellation requested", result.stdout)
 
     def test_resume_downloads_results_and_can_repeat_after_job_failure(self):
         run = self.create_run()
@@ -231,6 +292,8 @@ class SubmissionTests(unittest.TestCase):
 
     def test_submission_downloads_the_registered_run(self):
         self.setup_submission()
+        with self.config.open("a", newline="\n") as config:
+            config.write(f"REMOTE_DIR={shlex.quote(shell_path(self.remote))}\n")
         source = self.root / "source"
         source.mkdir()
         entry = source / "experiment.py"
@@ -241,8 +304,11 @@ class SubmissionTests(unittest.TestCase):
         )
         batch = self.root / "fixture.sbatch"
         batch.write_text('#!/usr/bin/env bash\nexec "$@"\n', newline="\n")
-        result = self.run_submission(str(entry), "--batch", str(batch))
+        result = self.run_submission(
+            str(entry), "--batch", str(batch), use_config_paths=True
+        )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((self.remote / "logs" / "314.out").is_file())
         manifest = json.loads((self.destination / "job.json").read_text())
         self.assertEqual(manifest["job_id"], "314")
         downloaded = self.destination / manifest["run_dirs"][0]

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-#SBATCH --job-name=via-jed-cpu
+#SBATCH --job-name=via-izar-gpu
 #SBATCH --account=master
-#SBATCH --partition=academic
-#SBATCH --qos=academic
+#SBATCH --partition=gpu
+#SBATCH --qos=normal
+#SBATCH --gres=gpu:1
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
-#SBATCH --mem=16G
+#SBATCH --mem=32G
 #SBATCH --time=01:00:00
 
 set -euo pipefail

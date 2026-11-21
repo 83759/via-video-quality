@@ -26,6 +26,7 @@ from experiments.common import (
     targets,
 )
 from methods.base import Predictions
+from methods.frame_pipeline import FramePipeline
 from methods.branched_cnn import BranchedCNNMethod
 from methods.cnn import CNNMethod
 from methods.laplacian.method import LaplacianMethod
@@ -156,15 +157,13 @@ class WorkflowTests(unittest.TestCase):
 
     def test_testing_reports_only_supported_labels_and_saves_plots(self):
         method = LaplacianMethod(image_size=(224, 224), threshold=100)
-        dataset = self.dataset(method)
+        dataset = CervixQualityDataset(self.root)
         output = self.root / "evaluation"
         with contextlib.redirect_stdout(io.StringIO()):
             result = evaluate_test_set(
-                method,
+                FramePipeline(method, batch_size=5, num_workers=0),
                 dataset,
                 output_dir=output,
-                batch_size=5,
-                num_workers=0,
             )
         self.assertEqual(result.target_names, ("blurry",))
         self.assertEqual(result.metrics[0]["accuracy"], 1)
@@ -197,12 +196,10 @@ class WorkflowTests(unittest.TestCase):
         ):
             with contextlib.redirect_stdout(io.StringIO()):
                 result = evaluate(
-                    method,
+                    FramePipeline(method, batch_size=4, num_workers=0),
                     dataset,
                     output_dir=self.root / "reordered",
                     split_name="validation",
-                    batch_size=4,
-                    num_workers=0,
                     make_plots=False,
                 )
         np.testing.assert_array_equal(
@@ -270,6 +267,7 @@ class WorkflowTests(unittest.TestCase):
         np.testing.assert_allclose(restored.predict(images).scores, expected.scores)
 
     def test_cnn_releases_training_workers_before_testing(self):
+        from experiments import cnn_training
         from experiments.cnn import experiment
 
         existing_workers = {child.pid for child in multiprocessing.active_children()}
@@ -286,10 +284,10 @@ class WorkflowTests(unittest.TestCase):
                 patch.object(experiment, "build_method", side_effect=self.cnn)
             )
             stack.enter_context(
-                patch.object(experiment, "create_run_dir", return_value=self.root)
+                patch.object(cnn_training, "create_run_dir", return_value=self.root)
             )
             test_call = stack.enter_context(
-                patch.object(experiment, "test", side_effect=check_workers_and_test)
+                patch.object(cnn_training, "test", side_effect=check_workers_and_test)
             )
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             _, history, result = experiment.run({"root": self.root})
@@ -328,8 +326,8 @@ class WorkflowTests(unittest.TestCase):
         torch.testing.assert_close(model(images), expected)
 
     def test_branched_experiment_trains_saves_and_tests_shared_holdout(self):
-        from experiments import branched_cnn
-        from experiments.cnn import experiment
+        from experiments import cnn_training
+        from experiments.branched_cnn import experiment as branched_cnn
 
         output = self.root / "branched_run"
         output.mkdir()
@@ -337,7 +335,7 @@ class WorkflowTests(unittest.TestCase):
             stack.enter_context(patch.dict("os.environ", SLURM_CPUS_PER_TASK="2"))
             stack.enter_context(
                 patch.multiple(
-                    experiment,
+                    branched_cnn,
                     IMAGE_SIZE=(16, 16),
                     NUM_EPOCHS=1,
                     BATCH_SIZE=2,
@@ -345,7 +343,7 @@ class WorkflowTests(unittest.TestCase):
                 )
             )
             create_run = stack.enter_context(
-                patch.object(experiment, "create_run_dir", return_value=output)
+                patch.object(cnn_training, "create_run_dir", return_value=output)
             )
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             method, history, result = branched_cnn.run({"root": self.root})
@@ -371,7 +369,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(threshold_record["roi"]["selection"], "single_class_fallback")
 
         train, validation = split_cases(
-            dataset.train, train_ratio=experiment.TRAIN_RATIO, seed=experiment.SEED
+            dataset.train, train_ratio=branched_cnn.TRAIN_RATIO, seed=branched_cnn.SEED
         )
         for name, expected in (("train", train), ("validation", validation)):
             saved = load_split(dataset, output / "splits.csv", name)
@@ -389,8 +387,8 @@ class WorkflowTests(unittest.TestCase):
             if optimizer is not None:
                 with torch.no_grad():
                     parameter.add_(1)
-                return 1.0
-            return next(validation_losses)
+                return {"loss": 1.0}
+            return {"loss": next(validation_losses)}
 
         validation_losses = iter([1.0, 2.0])
         before = parameter.detach().clone()
@@ -407,6 +405,35 @@ class WorkflowTests(unittest.TestCase):
         torch.testing.assert_close(parameter, before + 1)
         self.assertEqual(history["best_epoch"], 1)
 
+    def test_early_stopping_resets_after_improvement_and_restores_best_epoch(self):
+        method = self.cnn()
+        parameter = next(method.model.parameters())
+        before = parameter.detach().clone()
+        validation_losses = iter([1.0, 0.8, 0.9, 0.7, 0.8, 0.9])
+
+        def epoch(loader, criterion, optimizer=None):
+            if optimizer is not None:
+                with torch.no_grad():
+                    parameter.add_(1)
+                return {"loss": 1.0}
+            return {"loss": next(validation_losses)}
+
+        with patch.object(method, "_epoch", side_effect=epoch):
+            with contextlib.redirect_stdout(io.StringIO()):
+                history = method.fit(
+                    [1],
+                    [1],
+                    optimizer=torch.optim.SGD(method.model.parameters(), lr=0.1),
+                    criterion=nn.BCEWithLogitsLoss(),
+                    num_epochs=10,
+                    checkpoint_path=self.root / "best.pt",
+                    early_stopping_patience=2,
+                )
+
+        self.assertEqual(len(history["train_loss"]), 6)
+        self.assertEqual(history["best_epoch"], 4)
+        torch.testing.assert_close(parameter, before + 4)
+
     def test_saliency_is_experiment_code_and_preserves_parameter_gradients(self):
         from experiments.cnn.explain import compute_attribution
 
@@ -422,6 +449,50 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(
             all(parameter.grad is None for parameter in method.model.parameters())
         )
+
+    def test_saliency_run_restores_and_uses_per_label_thresholds(self):
+        from experiments.cnn import explain
+
+        method = self.cnn()
+        method.threshold = [0.1, 0.2, 0.3, 0.4, 0.5]
+        dataset = self.dataset(method)
+        train, validation = split_cases(dataset.train, train_ratio=0.8, seed=42)
+        checkpoint = self.root / "best_cnn.pt"
+        method.save(checkpoint)
+        save_splits(
+            self.root / "splits.csv",
+            train=train,
+            validation=validation,
+            test=dataset.test,
+        )
+        output = self.root / "saliency"
+        output.mkdir()
+        restored = self.cnn()
+
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(
+                patch.object(explain, "build_method", return_value=restored)
+            )
+            stack.enter_context(
+                patch.object(explain, "create_run_dir", return_value=output)
+            )
+            panels = stack.enter_context(
+                patch.object(
+                    explain, "plot_attribution_panel", wraps=explain.plot_attribution_panel
+                )
+            )
+            stack.enter_context(patch.object(explain, "test"))
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            explain.run({"root": self.root}, checkpoint_path=checkpoint)
+
+        self.assertEqual(restored.threshold, method.threshold)
+        self.assertEqual(panels.call_count, len(explain.DEFECTS_TO_ANALYZE))
+        for call in panels.call_args_list:
+            name = call.kwargs["target_name"]
+            self.assertEqual(
+                call.kwargs["threshold"], method.threshold[TARGET_NAMES.index(name)]
+            )
+            self.assertTrue(call.kwargs["output_path"].is_file())
 
 
 if __name__ == "__main__":

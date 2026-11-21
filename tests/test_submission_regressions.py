@@ -215,6 +215,14 @@ exec bash "$TEST_SUBMIT_SCRIPT" "$@"
         self.assertIn("Simulated monitoring disconnect", result.stderr)
         self.assert_job_a_complete()
 
+    def test_submission_failure_without_job_id_reports_remote_diagnostics(self):
+        result = self.retrieve(resume=False, TEST_MONITOR_FAILURE="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Simulated monitoring disconnect", result.stderr)
+        self.assertIn("Remote connection did not return a job ID", result.stderr)
+        self.assertNotIn("private fixture", result.stdout + result.stderr)
+        self.assertFalse(self.destination.exists())
+
     def test_job_without_mapping_keeps_logs_and_reports_no_experiment_results(self):
         (self.work / "results/jobs/101.json").unlink()
         self.make_archive("101")
@@ -253,7 +261,7 @@ exec bash "$TEST_SUBMIT_SCRIPT" "$@"
         self.assert_job_a_complete()
 
     def test_real_dummy_batch_upload_preserves_lf_working_tree_bytes(self):
-        batch = REPO / "slurm/jed.example.sbatch"
+        batch = REPO / "slurm/jed.sbatch"
         before = batch.read_bytes()
         self.assertNotIn(b"\r", before)
         result = self.retrieve(resume=False, batch_script=shell_path(batch))
