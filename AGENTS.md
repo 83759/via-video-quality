@@ -74,7 +74,9 @@ and cache settings on the method pipeline, not on `testing.test`.
   or training procedure. Shared procedures belong in neutral helper modules.
 - `video_tcn` uses a frozen ImageNet ResNet-18 encoder and a temporal CNN over
   each complete video. Frame quality uses weighted BCE and visible t0 locations
-  use cross-entropy over frame positions. The exported numeric t0 values are
+  use cross-entropy over frame positions. `t0` is the moment acetic acid is
+  applied; confirm the annotation export's units before interpreting that task.
+  The loader assumes the exported numeric t0 values are
   matched to 1-based extracted frame numbers; blanks and `not visible` are
   excluded from event supervision and event metrics. Do not invent timestamps.
   Settings belong in `src/experiments/video_tcn/experiment.py`; cached image features live

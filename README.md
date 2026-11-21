@@ -87,6 +87,35 @@ For an untrained infrastructure smoke check using development cases:
 Dummy checks remain flag-free and write their existing output layout; they do
 not predict held-out cases. They are execution checks, not clinical evidence.
 
+Before a clinical Izar run, create a private `.env.izar` from `.env.example`,
+set its host to `izar.hpc.epfl.ch`, and confirm the account and dataset access.
+The existing `config.json` must point to files accessible on Izar; a Jed scratch
+path is not assumed to be shared. Check frame paths, binary labels, case counts,
+and the saved train/validation separation before interpreting results.
+
+Use a different remote directory for each submission so queued or concurrent
+jobs cannot overwrite one another's source and configuration:
+
+```sh
+RUN_DIR="via-video-quality/runs/cnn-$(git rev-parse --short HEAD)-$(date -u +%Y%m%dT%H%M%SZ)-$RANDOM"
+./scripts/submit.sh src/main.py --batch slurm/izar.sbatch --env .env.izar \
+  --config config.json --remote-dir "$RUN_DIR" -- --experiment cnn
+```
+
+Record `RUN_DIR`, the Git revision, resolved package versions, and annotation
+fingerprints with the run. Resume retrieval with the same env file and remote
+directory. A verified existing environment can be selected with `--python`; that
+skips managed dependency setup, so check its Torch/CUDA compatibility first.
+The standard CNN saves loss values in `history.json`; it does not automatically
+render loss curves. Its validation predictions and metric plots are retained.
+
+`t0` denotes the moment acetic acid is applied. The current loader expects an
+integer extracted frame number and maps it to a sequence position; it does not
+convert timestamps or zero-based positions. Confirm the export's units against
+the actual annotations before temporal training. At 1 fps, matching integer
+ranges alone cannot establish which convention was used. Frame-only experiments
+also validate the exam CSV if it exists, although they do not train on `t0`.
+
 The script creates the remote `.venv`, installs dependencies, and streams output.
 Keep the terminal open while it runs. Each experiment registers its exact run
 directory in `results/jobs/<job-id>.json` using `SLURM_JOB_ID`. One job can
