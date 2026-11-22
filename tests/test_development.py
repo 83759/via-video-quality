@@ -26,16 +26,17 @@ from methods.frame_pipeline import FrameInputs
 
 
 @contextlib.contextmanager
-def temporal_modules():
+def temporal_modules(family="resnet"):
     """Isolate orchestration from the optional pretrained encoder dependency.
 
-    With no torchvision, supply import symbols only. Constructing that encoder
+    For ResNet control tests without torchvision, supply import symbols only.
+    DINO tests require the real torchvision installation. Constructing a stub encoder
     still fails: tests must inject FixtureEncoder. Real TCN layers, training,
     losses, checkpoints, threshold search, and evaluation remain in use.
     This does not verify torchvision integration or its pretrained weights.
     """
     modules = {}
-    if importlib.util.find_spec("torchvision") is None:
+    if family == "resnet" and importlib.util.find_spec("torchvision") is None:
         torchvision = types.ModuleType("torchvision")
         torchvision.__path__ = []
         models = types.ModuleType("torchvision.models")
@@ -43,14 +44,20 @@ def temporal_modules():
         models.resnet18 = Mock(side_effect=AssertionError("Use the fixture encoder"))
         modules = {"torchvision": torchvision, "torchvision.models": models}
     with patch.dict(sys.modules, modules):
+        name = "dinov2_tcn" if family == "dinov2" else "video_tcn"
         yield (
-            importlib.import_module("experiments.video_tcn.experiment"),
-            importlib.import_module("experiments.video_tcn_tune.experiment"),
+            importlib.import_module(f"experiments.{name}.experiment"),
+            importlib.import_module(f"experiments.{name}_tune.experiment"),
         )
 
 
 class FixtureEncoder(nn.Module):
     cache_key = "development-fixture"
+
+    def __init__(self, feature_size=512):
+        super().__init__()
+        self.feature_size = feature_size
+        self.cache_key = f"development-fixture-{feature_size}"
 
     @staticmethod
     def preprocess(image):
@@ -58,7 +65,7 @@ class FixtureEncoder(nn.Module):
         return torch.from_numpy(pixels).permute(2, 0, 1)
 
     def forward(self, images):
-        return images.mean(dim=(1, 2, 3)).unsqueeze(1).repeat(1, 512)
+        return images.mean(dim=(1, 2, 3)).unsqueeze(1).repeat(1, self.feature_size)
 
 
 class DevelopmentTests(unittest.TestCase):
@@ -246,16 +253,20 @@ class DevelopmentTests(unittest.TestCase):
         settings = json.loads((destination / "settings.json").read_text())
         self.assertTrue(settings["final_test"])
 
-    def run_temporal(self, final_test, *, tuning):
-        with temporal_modules() as (video, search), contextlib.ExitStack() as stack:
+    def run_temporal(self, final_test, *, tuning, family="resnet"):
+        with temporal_modules(family) as (video, search), contextlib.ExitStack() as stack:
             module = search if tuning else video
-            checkpoint = self.output / "best_video_tcn.pt"
+            dino = family == "dinov2"
+            checkpoint = self.output / (
+                "best_dinov2_tcn.pt" if dino else "best_video_tcn.pt"
+            )
             completed = [] if tuning else None
             self.guard_frames(stack)
             self.guard_selection(stack, module)
             self.guard_final_test(stack, checkpoint, final_test, completed=completed)
             stack.enter_context(patch.object(
-                module, "ResNet18Encoder", return_value=FixtureEncoder()
+                module, "DINOv2Encoder" if dino else "ResNet18Encoder",
+                return_value=FixtureEncoder(384 if dino else 512),
             ))
             stack.enter_context(patch.object(
                 module, "create_run_dir", return_value=self.output
@@ -268,8 +279,8 @@ class DevelopmentTests(unittest.TestCase):
                 stack.enter_context(patch.multiple(
                     module, MAX_EPOCHS=1,
                     CANDIDATES=(
-                        search.Candidate(4, 0.1, 1e-3, 1e-4),
-                        search.Candidate(8, 0.1, 1e-3, 1e-4),
+                        module.Candidate(4, 0.1, 1e-3, 1e-4),
+                        module.Candidate(8, 0.1, 1e-3, 1e-4),
                     ),
                 ))
                 trial = module._run_trial
@@ -294,7 +305,7 @@ class DevelopmentTests(unittest.TestCase):
                 self.assertEqual(method.architecture["width"], 4)
                 self.assertEqual(
                     checkpoint.read_bytes(),
-                    (self.output / "trials/01/best_video_tcn.pt").read_bytes(),
+                    (self.output / "trials/01" / checkpoint.name).read_bytes(),
                 )
                 self.assertFalse(list((self.output / "trials").glob("*/test")))
 
@@ -309,6 +320,61 @@ class DevelopmentTests(unittest.TestCase):
 
     def test_tuning_final_test_uses_only_selected_winner(self):
         self.run_temporal(True, tuning=True)
+
+    def test_dino_default_does_not_read_holdout(self):
+        self.run_temporal(False, tuning=False, family="dinov2")
+
+    def test_dino_final_test_uses_selected_checkpoint(self):
+        self.run_temporal(True, tuning=False, family="dinov2")
+
+    def test_dino_tuning_default_does_not_read_holdout(self):
+        self.run_temporal(False, tuning=True, family="dinov2")
+
+    def test_dino_tuning_final_test_uses_only_selected_winner(self):
+        self.run_temporal(True, tuning=True, family="dinov2")
+
+    def test_dino_checkpoint_evaluation_requires_opt_in_without_training(self):
+        with temporal_modules("dinov2"):
+            self.run_temporal(False, tuning=False, family="dinov2")
+            evaluate = importlib.import_module("experiments.dinov2_tcn.evaluate")
+            checkpoint = self.output / "best_dinov2_tcn.pt"
+            before = checkpoint.read_bytes()
+            destination = self.root / "dino_evaluation"
+            destination.mkdir()
+            with contextlib.ExitStack() as stack:
+                self.guard_frames(stack)
+                stack.enter_context(patch.object(
+                    evaluate, "DINOv2Encoder", return_value=FixtureEncoder(384)
+                ))
+                stack.enter_context(patch.object(
+                    evaluate, "create_run_dir", return_value=destination
+                ))
+                stack.enter_context(patch.object(
+                    evaluate, "FEATURE_CACHE", self.root / "eval_cache"
+                ))
+                stack.enter_context(patch(
+                    "methods.torch_method.TorchMethod.fit",
+                    side_effect=AssertionError("Checkpoint evaluation must not retrain"),
+                ))
+                stack.enter_context(patch(
+                    "experiments.thresholds.select_thresholds",
+                    side_effect=AssertionError("Evaluation must not tune thresholds"),
+                ))
+                with self.assertRaisesRegex(ValueError, "--final-test"):
+                    evaluate.run({"root": self.root}, checkpoint_path=checkpoint)
+                self.allow_test = True
+                result = evaluate.run(
+                    {"root": self.root}, checkpoint_path=checkpoint, final_test=True
+                )
+            self.assertEqual(checkpoint.read_bytes(), before)
+            threshold = torch.load(
+                checkpoint, map_location="cpu", weights_only=True
+            )["threshold"]
+            np.testing.assert_array_equal(
+                result.predictions, (result.scores >= threshold).astype(np.int64)
+            )
+            self.assertEqual(result.predictions.shape, (len(self.dataset.test), 5))
+            self.assertTrue((destination / "test/metrics_summary.csv").is_file())
 
     def test_dummy_smoke_check_uses_only_development(self):
         from experiments.dummy import experiment
@@ -344,7 +410,12 @@ class DispatchTests(unittest.TestCase):
                 experiment.run.assert_called_once_with({}, final_test=expected)
 
     def test_test_only_commands_require_opt_in_before_loading_data(self):
-        for name in ("cnn_evaluate", "video_tcn_evaluate", "laplacian"):
+        for name in (
+            "cnn_evaluate",
+            "video_tcn_evaluate",
+            "dinov2_tcn_evaluate",
+            "laplacian",
+        ):
             with self.subTest(experiment=name):
                 with (
                     patch.object(sys, "argv", ["main.py", "--experiment", name]),

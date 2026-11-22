@@ -20,6 +20,8 @@ python src/main.py --experiment cnn --config config.json
 python src/main.py --experiment branched_cnn --config config.json
 python src/main.py --experiment video_tcn --config config.json
 python src/main.py --experiment video_tcn_tune --config config.json
+python src/main.py --experiment dinov2_tcn --config config.json
+python src/main.py --experiment dinov2_tcn_tune --config config.json
 ```
 
 Runs retain their checkpoints, histories, thresholds, settings, and `splits.csv`.
@@ -39,14 +41,16 @@ python src/main.py --experiment cnn --config config.json --final-test
 python src/main.py --experiment branched_cnn --config config.json --final-test
 python src/main.py --experiment video_tcn --config config.json --final-test
 python src/main.py --experiment video_tcn_tune --config config.json --final-test
+python src/main.py --experiment dinov2_tcn --config config.json --final-test
+python src/main.py --experiment dinov2_tcn_tune --config config.json --final-test
 ```
 
 The flag records `final_test: true`, retains validation diagnostics, and adds
 separate `test/` predictions and metrics using the selected checkpoint and saved
 thresholds. Tuning ranks candidates by validation loss and tests only its winner.
-These training commands start a fresh training run; `video_tcn_tune` reruns the
-search. `--final-test` does not load an earlier run or resume training, and
-training commands reject `--checkpoint`. To test an already selected checkpoint
+These training commands start a fresh training run; the `*_tune` experiments
+rerun their searches. `--final-test` does not load an earlier run or resume
+training, and training commands reject `--checkpoint`. To test a selected checkpoint
 without retraining, use the standalone evaluation commands below.
 Repeated final-test evaluation used to choose models or settings invalidates the
 independence of the holdout; use validation during development.
@@ -57,7 +61,14 @@ training or threshold tuning, and also requires explicit opt-in:
 ```sh
 python src/main.py --experiment cnn_evaluate --checkpoint PATH/best_cnn.pt --final-test
 python src/main.py --experiment video_tcn_evaluate --checkpoint PATH/best_video_tcn.pt --final-test
+python src/main.py --experiment dinov2_tcn_evaluate --checkpoint PATH/best_dinov2_tcn.pt --final-test
 ```
+
+The DINOv2 experiments use a frozen pretrained ViT-S/14 encoder (`timm`) and
+cache 384-dimensional features for development videos only. Only the TCN and
+quality/event heads train; these experiments do not finetune DINOv2. They use the
+same development/fitted validation policy and opt-in final testing as ResNet18.
+No pretrained weights are downloaded by the synthetic test suite.
 
 Keep `splits.csv` beside the checkpoint. `cnn_evaluate` currently supports the
 standard CNN architecture. `cnn_explain --checkpoint PATH/best_cnn.pt` produces

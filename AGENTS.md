@@ -93,6 +93,11 @@ and cache settings on the method pipeline, not on `testing.test`.
   comparison in `trials.csv`, and the selected trial in `selection.json`.
   Shared video training helpers belong in `src/experiments/video_tcn/training.py`;
   do not import settings or procedures from another runnable experiment.
+- `dinov2_tcn` and `dinov2_tcn_tune` follow the same validation-only policy,
+  using frozen pretrained DINOv2 ViT-S/14 features and their own experiment
+  settings. Extract development cases only until explicit final testing. The
+  encoder is frozen, not finetuned. `dinov2_tcn_evaluate` requires `--final-test`
+  and restores saved temporal architecture and thresholds without retraining.
 - All experiments use `src/testing/pipeline.py`. Optional event reports in
   `src/testing/events.py` export t0 scores, predictions, error metrics, and an
   error plot without running a model. `video_tcn_evaluate --checkpoint PATH` evaluates saved temporal

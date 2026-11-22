@@ -13,6 +13,9 @@ EXPERIMENTS = {
     "video_tcn": "experiments.video_tcn.experiment",
     "video_tcn_tune": "experiments.video_tcn_tune.experiment",
     "video_tcn_evaluate": "experiments.video_tcn.evaluate",
+    "dinov2_tcn": "experiments.dinov2_tcn.experiment",
+    "dinov2_tcn_tune": "experiments.dinov2_tcn_tune.experiment",
+    "dinov2_tcn_evaluate": "experiments.dinov2_tcn.evaluate",
     "laplacian": "experiments.laplacian.experiment",
     "dummy": "experiments.dummy.experiment",
     "cnn_evaluate": "experiments.cnn.evaluate",
@@ -49,7 +52,12 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
-        if args.experiment in ("cnn_evaluate", "video_tcn_evaluate", "laplacian"):
+        if args.experiment in (
+            "cnn_evaluate",
+            "video_tcn_evaluate",
+            "dinov2_tcn_evaluate",
+            "laplacian",
+        ):
             if not args.final_test:
                 raise ValueError(f"{args.experiment} requires --final-test")
         if args.experiment == "dummy" and args.final_test:
@@ -59,6 +67,7 @@ def main() -> None:
             "cnn_evaluate",
             "cnn_explain",
             "video_tcn_evaluate",
+            "dinov2_tcn_evaluate",
         ):
             raise ValueError("--checkpoint is only used by checkpoint experiments")
         experiment = import_module(EXPERIMENTS[args.experiment])
