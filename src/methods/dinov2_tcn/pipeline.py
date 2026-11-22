@@ -1,11 +1,8 @@
-"""End-to-end pipeline for DINOv2 + temporal CNN over complete videos.
+"""Alternative raw-frame adapter and inference pipeline for complete videos.
 
-Unlike the frozen-encoder video_tcn pipeline, the DINOv2 encoder is
-finetunable, so features cannot be cached across epochs.  During training the
-encoder and the temporal model run together in a single forward pass.  At
-inference time (after training) the encoder is called once per video and the
-temporal model predicts from those features, mirroring the video_tcn predict
-path for a consistent interface.
+The registered DINOv2 experiments use the shared cached-feature VideoPipeline,
+not this adapter. DINOv2Encoder is frozen; this module does not implement
+end-to-end encoder finetuning.
 """
 
 import sys
@@ -73,7 +70,7 @@ def _collate_videos(videos: list[dict]) -> dict:
 
 
 class DINOv2VideoPipeline:
-    """Wraps DINOv2Encoder + DINOv2TCNMethod for end-to-end video training."""
+    """Alternative raw-frame loading and frozen-encoder video inference."""
 
     def __init__(
         self,

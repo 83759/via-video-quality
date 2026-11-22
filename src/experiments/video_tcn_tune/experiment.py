@@ -13,6 +13,8 @@ from torchvision.models import ResNet18_Weights
 from experiments.common import (
     case_ids,
     create_run_dir,
+    evaluate_run,
+    evaluation_settings,
     load_dataset,
     save_settings,
     save_splits,
@@ -26,7 +28,7 @@ from experiments.video_tcn.training import (
 )
 from methods.video_tcn import ResNet18Encoder, VideoTCNMethod
 from methods.video_tcn.pipeline import VideoPipeline
-from testing import evaluate, test
+from testing import evaluate
 
 
 @dataclass(frozen=True)
@@ -64,12 +66,12 @@ FEATURE_CACHE = Path("results/features/resnet18")
 EXAMS_FILE = "annotations_exams.csv"
 
 
-def run(dataset_config: dict):
+def run(dataset_config: dict, *, final_test: bool = False):
     torch.manual_seed(SEED)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     num_workers = configure_workers(device, max_workers=MAX_DATA_WORKERS)
     output_dir = create_run_dir("video_tcn_tune")
-    _save_search_settings(output_dir)
+    _save_search_settings(output_dir, final_test=final_test)
 
     dataset = load_dataset(dataset_config, exams_file=EXAMS_FILE)
     if not dataset.exams_file.is_file():
@@ -136,7 +138,13 @@ def run(dataset_config: dict):
     pipeline.method = VideoTCNMethod.from_checkpoint(
         output_dir / "best_video_tcn.pt", device=device
     )
-    result = test(pipeline, dataset, output_dir=output_dir / "test")
+    result = evaluate_run(
+        pipeline,
+        dataset,
+        validation_frames,
+        output_dir=output_dir,
+        final_test=final_test,
+    )
     return pipeline.method, trials, result
 
 
@@ -160,7 +168,10 @@ def _run_trial(
     criterion,
     output_dir: Path,
 ) -> dict:
-    save_settings(output_dir / "settings.json", asdict(candidate))
+    save_settings(
+        output_dir / "settings.json",
+        {**asdict(candidate), **evaluation_settings(False)},
+    )
     method = pipeline.method
     optimizer = torch.optim.Adam(
         method.model.parameters(),
@@ -184,7 +195,7 @@ def _run_trial(
         pipeline,
         validation_frames,
         output_dir=output_dir / "validation",
-        split_name="validation",
+        split_name="development/fitted validation",
         make_plots=False,
     )
     best_index = history["best_epoch"] - 1
@@ -231,10 +242,11 @@ def _select_trial(row: dict, trial_dir: Path, output_dir: Path) -> None:
     )
 
 
-def _save_search_settings(output_dir: Path) -> None:
+def _save_search_settings(output_dir: Path, *, final_test: bool) -> None:
     save_settings(
         output_dir / "settings.json",
         {
+            **evaluation_settings(final_test),
             "method": "VideoTCNMethod",
             "encoder": "ResNet18_Weights.IMAGENET1K_V1",
             "encoder_frozen": True,

@@ -1,8 +1,7 @@
 """DINOv2 image encoder and temporal CNN with two prediction heads.
 
-The encoder wraps a DINOv2 ViT-Small backbone. Unlike the frozen ResNet-18
-used in video_tcn, it is finetunable: the experiment supplies separate
-learning rates for the backbone and the temporal head via parameter groups.
+The encoder wraps a frozen pretrained DINOv2 ViT-Small backbone. The current
+experiments cache its features and train only the temporal head.
 
 Feature size is 384 (ViT-S/14 CLS token dimension).
 """
@@ -30,11 +29,7 @@ class VideoLogits(NamedTuple):
 
 
 class DINOv2Encoder(nn.Module):
-    """DINOv2 ViT-Small encoder.  Finetunable by default.
-
-    Call ``freeze()`` to lock the backbone weights for a first warm-up phase,
-    and ``unfreeze()`` to re-enable gradient flow for full finetuning.
-    """
+    """Frozen DINOv2 ViT-Small encoder for inference and feature caching."""
 
     feature_size = DINOV2_FEATURE_SIZE
 

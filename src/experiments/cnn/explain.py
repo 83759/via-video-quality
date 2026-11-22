@@ -1,4 +1,4 @@
-"""CNN saliency on validation frames, followed by shared test evaluation."""
+"""CNN saliency and fitted validation diagnostics, with optional final testing."""
 
 import shutil
 from pathlib import Path
@@ -17,12 +17,13 @@ from experiments.cnn.experiment import build_method
 from experiments.common import (
     check_checkpoint_split,
     create_run_dir,
+    evaluate_run,
+    evaluation_settings,
     load_dataset,
     load_split,
     save_settings,
 )
 from methods.frame_pipeline import FrameInputs, FramePipeline
-from testing import test
 
 
 CHECKPOINT = Path("best_cnn.pt")
@@ -139,18 +140,20 @@ def plot_attribution_panel(
     print(f"Saved attribution figure to: {output_path.name}")
 
 
-def run(dataset_config: dict, checkpoint_path: Path = CHECKPOINT):
+def run(
+    dataset_config: dict, checkpoint_path: Path = CHECKPOINT, *, final_test: bool = False
+):
     method = build_method(torch.device("cpu"))
     method.load(checkpoint_path)
     dataset = load_dataset(dataset_config)
     split_path = check_checkpoint_split(dataset, checkpoint_path)
-    validation = FrameInputs(
-        load_split(dataset, split_path, "validation"), method.preprocess
-    )
+    validation_frames = load_split(dataset, split_path, "validation")
+    validation = FrameInputs(validation_frames, method.preprocess)
     output_dir = create_run_dir("cnn_explain")
     save_settings(
         output_dir / "settings.json",
         {
+            **evaluation_settings(final_test),
             "checkpoint": checkpoint_path,
             "defects": DEFECTS_TO_ANALYZE,
             "candidate_confidence": CANDIDATE_CONFIDENCE,
@@ -196,8 +199,10 @@ def run(dataset_config: dict, checkpoint_path: Path = CHECKPOINT):
     primary = output_dir / "attribution_reflections.png"
     if primary.is_file():
         shutil.copyfile(primary, output_dir / "attribution.png")
-    return test(
+    return evaluate_run(
         FramePipeline(method, batch_size=BATCH_SIZE, num_workers=NUM_WORKERS),
         dataset,
-        output_dir=output_dir / "test",
+        validation_frames,
+        output_dir=output_dir,
+        final_test=final_test,
     )

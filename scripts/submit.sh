@@ -46,10 +46,32 @@ display_job_output() {
     fi
 
     printf '%s\n' "$submission" > "$submission_path"
+    local job_id="${submission%%;*}"
+    if [[ ! $job_id =~ ^[1-9][0-9]*$ ]]; then
+        printf 'Invalid submission response: %s\n' "$submission" >&2
+        return 1
+    fi
+    mkdir -p -- "$results_dir/$job_id"
+    printf '%s\n' "$job_id" > "$results_dir/$job_id/job-id"
     printf 'Following job %s. Waiting for output...\n' "${submission%%;*}"
     printf '\n----- Live job output -----\n'
     cat
     printf '\n----- End job output -----\n\n'
+}
+
+download_archive() {
+    local command="$1"
+    local input_file="${2:-/dev/null}"
+    local archive
+    local status=0
+    archive="$(mktemp "$destination/.download.XXXXXX")" || return
+
+    # An interrupted stream must not overwrite a previous successful download.
+    ssh "${connection_options[@]}" "$target" "$command" < "$input_file" > "$archive" &&
+        tar -tf "$archive" > /dev/null &&
+        tar -xf "$archive" -C "$destination" || status=$?
+    rm -f -- "$archive"
+    return "$status"
 }
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -165,22 +187,39 @@ if [[ -z $resume_job_id ]]; then
     batch_name="$(basename -- "$batch_script")"
 
     printf 'Uploading files...\n'
+    printf 'Uploading Python source archive...\n'
     printf -v upload_command 'bash -c %q -- %q' \
         'set -euo pipefail; mkdir -p -- "$1"; tar -xf - -C "$1"' \
         "$remote_dir"
 
-    (
-        cd -- "$source_dir"
+    if (
+        cd -- "$source_dir" || exit
         find . \( -name .git -o -name .venv -o -name __pycache__ \) -prune \
             -o -type f -name '*.py' -print0 |
             COPYFILE_DISABLE=1 tar --no-xattrs --no-acls --null -T - -cf -
-    ) | ssh "${connection_options[@]}" "$target" "$upload_command"
+    ) | ssh "${connection_options[@]}" "$target" "$upload_command"; then
+        :
+    else
+        upload_status=("${PIPESTATUS[@]}")
+        printf 'Python source upload failed: archive exit %s, SSH exit %s.\n' \
+            "${upload_status[0]}" "${upload_status[1]}" >&2
+        if [[ ${upload_status[1]} -ne 0 ]]; then exit "${upload_status[1]}"; fi
+        exit "${upload_status[0]}"
+    fi
 
     for file in "${upload_files[@]}"; do
+        printf 'Uploading file: %s...\n' "$(basename -- "$file")"
         printf -v upload_command 'bash -c %q -- %q %q' \
             'set -euo pipefail; mkdir -p -- "$1"; cat > "$1/$2"' \
             "$remote_dir" "$(basename -- "$file")"
-        ssh "${connection_options[@]}" "$target" "$upload_command" < "$file"
+        if ssh "${connection_options[@]}" "$target" "$upload_command" < "$file"; then
+            :
+        else
+            upload_status=$?
+            printf 'Upload failed for %s (exit %s).\n' \
+                "$(basename -- "$file")" "$upload_status" >&2
+            exit "$upload_status"
+        fi
     done
 fi
 
@@ -204,6 +243,10 @@ trap 'rm -f -- "$submission_file" "$diagnostics_file"' EXIT
 job_status=0
 if [[ -n $resume_job_id ]]; then
     printf 'Reconnecting to job %s...\n' "$resume_job_id"
+    # Preserve the known ID even if monitoring returns no output.
+    printf '%s\n' "$resume_job_id" > "$submission_file"
+    mkdir -p -- "$results_dir/$resume_job_id"
+    printf '%s\n' "$resume_job_id" > "$results_dir/$resume_job_id/job-id"
 else
     printf 'Preparing environment and submitting job...\n'
 fi
@@ -212,6 +255,9 @@ ssh "${connection_options[@]}" "$target" "$remote_command" \
     display_job_output "$submission_file" || job_status=$?
 job_id="$(cat -- "$submission_file")"
 job_id=${job_id%%;*}
+if [[ $job_status -ne 0 || ! $job_id =~ ^[0-9]+$ ]]; then
+    cat -- "$diagnostics_file" >&2
+fi
 if [[ ! $job_id =~ ^[0-9]+$ ]]; then
     printf 'Remote connection did not return a job ID.\n' >&2
     exit 1
@@ -233,11 +279,10 @@ printf -v download_logs_command 'tar -C %q -cf - -- %q %q' \
     "$log_dir" "$job_id.out" "$job_id.err"
 printf 'Job %s monitoring ended (exit %s). Downloading logs...\n' "$job_id" "$job_status"
 logs_status=0
-ssh "${connection_options[@]}" "$target" "$download_logs_command" | \
-    tar -xf - -C "$destination" || logs_status=$?
-if [[ $logs_status -eq 0 ]]; then
+if download_archive "$download_logs_command"; then
     printf 'Logs saved to %s/\n' "$destination"
 else
+    logs_status=$?
     printf 'Log download failed. Remote logs are in %s on %s.\n' "$log_dir" "$target" >&2
 fi
 
@@ -245,12 +290,15 @@ printf 'Downloading experiment results for job %s...\n' "$job_id"
 printf -v download_results_command '%q - --download-results %q %q' \
     "${python_bin:-python3}" "$remote_dir" "$job_id"
 results_status=0
-ssh "${connection_options[@]}" "$target" "$download_results_command" \
-    < "$script_dir/remote_submit.py" | tar -xf - -C "$destination" || results_status=$?
-if [[ $results_status -eq 0 ]]; then
+if download_archive "$download_results_command" "$script_dir/remote_submit.py"; then
     printf 'Downloads saved to %s/\n' "$destination"
 else
+    results_status=$?
     printf 'Experiment result download failed; retry with --resume %s.\n' "$job_id" >&2
+fi
+if [[ $logs_status -ne 0 || $results_status -ne 0 ]]; then
+    printf 'Job ID retained in %s/job-id. Retry with --resume %s and the same --env, --remote-dir, --log-dir and --results-dir options.\n' \
+        "$destination" "$job_id" >&2
 fi
 if [[ $job_status -ne 0 ]]; then
     exit "$job_status"

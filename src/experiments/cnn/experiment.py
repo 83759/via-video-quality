@@ -30,11 +30,12 @@ def build_method(device=None):
     )
 
 
-def run(dataset_config: dict):
+def run(dataset_config: dict, *, final_test: bool = False):
     return run_training(
         dataset_config,
         method_factory=build_method,
         experiment_name="cnn",
+        final_test=final_test,
         settings=TrainingSettings(
             batch_size=BATCH_SIZE,
             max_data_workers=MAX_DATA_WORKERS,

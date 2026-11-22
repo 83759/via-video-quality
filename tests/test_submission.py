@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from experiments.common import create_run_dir
+from submission_support import bash_executable, shell_path
 
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -80,10 +81,10 @@ class SubmissionTests(unittest.TestCase):
                     "best_cnn.pt",
                 ):
                     self.assertEqual(
-                        archive.extractfile(str(relative / name)).read(),
+                        archive.extractfile((relative / name).as_posix()).read(),
                         (run / name).read_bytes(),
                     )
-            self.assertNotIn(str(other.relative_to("results")), archive.getnames())
+            self.assertNotIn(other.relative_to("results").as_posix(), archive.getnames())
             self.assertNotIn("stale.png", archive.getnames())
 
     def test_local_runs_do_not_create_a_job_mapping(self):
@@ -115,13 +116,17 @@ class SubmissionTests(unittest.TestCase):
         self.assertTrue(run.is_dir())
 
     def setup_submission(self):
+        if not bash_executable():
+            self.skipTest("Bash is required (Git Bash on Windows)")
         self.binary_dir = self.root / "bin"
         self.binary_dir.mkdir()
         self.install_command("ssh", "fake_ssh.py")
         self.install_command("sbatch", "fake_sbatch.py")
 
         self.config = self.root / "ssh.env"
-        self.config.write_text("SSH_HOST=fixture\nSSH_USER=fixture\nSSH_PORT=22\n")
+        self.config.write_text(
+            "SSH_HOST=fixture\nSSH_USER=fixture\nSSH_PORT=22\n", newline="\n"
+        )
         self.logs = self.root / "remote logs"
         self.logs.mkdir()
         (self.logs / "314.out").write_text("training output\n")
@@ -129,61 +134,94 @@ class SubmissionTests(unittest.TestCase):
         self.destination = self.root / "downloaded results" / "314"
         self.environment = dict(
             os.environ,
-            PATH=f"{self.binary_dir}{os.pathsep}{os.environ['PATH']}",
+            PATH=os.pathsep.join([
+                str(self.binary_dir), str(Path(bash_executable()).parent),
+                os.environ["PATH"],
+            ]),
             PYTHONPATH=str(REPOSITORY / "src"),
+            FIXTURE_BASH=bash_executable(),
         )
+        if os.name == "nt":
+            # Windows cannot execute the extensionless fake sbatch directly.
+            # Redirect only that process to its Python fixture; other processes
+            # still execute the production submission/download code normally.
+            shim = self.root / "python fixtures"
+            shim.mkdir()
+            fixture = REPOSITORY / "tests/fixtures/fake_sbatch.py"
+            (shim / "sitecustomize.py").write_text(
+                "import subprocess, sys\n"
+                "class FixturePopen(subprocess.Popen):\n"
+                "    def __init__(self, command, *args, **kwargs):\n"
+                "        if command[0] == 'sbatch':\n"
+                f"            command = [sys.executable, {str(fixture)!r}, *command[1:]]\n"
+                "        super().__init__(command, *args, **kwargs)\n"
+                "subprocess.Popen = FixturePopen\n"
+            )
+            self.environment["PYTHONPATH"] = os.pathsep.join([
+                str(shim), str(REPOSITORY / "src"),
+            ])
 
     def install_command(self, name, fixture):
         source = REPOSITORY / "tests" / "fixtures" / fixture
         executable = self.binary_dir / name
-        executable.write_text(f"#!{sys.executable}\n" + source.read_text())
+        python = shlex.quote(shell_path(sys.executable))
+        fixture_path = shlex.quote(str(source))
+        # An SSH command is one opaque argument, not a Windows filesystem path.
+        conversion = "MSYS2_ARG_CONV_EXCL='*' " if name == "ssh" else ""
+        executable.write_text(
+            f'#!/usr/bin/env bash\n{conversion}exec {python} {fixture_path} "$@"\n',
+            newline="\n",
+        )
         executable.chmod(0o755)
 
     def run_submission(self, *arguments, job_status=0, use_config_paths=False):
         command = [
-            "bash",
-            str(REPOSITORY / "scripts" / "submit.sh"),
-            *arguments,
+            bash_executable(),
+            shell_path(REPOSITORY / "scripts" / "submit.sh"),
+            *[shell_path(argument) if Path(argument).exists() else argument
+              for argument in arguments],
             "--env",
-            str(self.config),
+            shell_path(self.config),
             "--results-dir",
-            str(self.destination.parent),
+            shell_path(self.destination.parent),
             "--python",
-            sys.executable,
+            shell_path(sys.executable),
         ]
         if not use_config_paths:
             command.extend(
-                ["--remote-dir", str(self.remote), "--log-dir", str(self.logs)]
+                ["--remote-dir", shell_path(self.remote),
+                 "--log-dir", shell_path(self.logs)]
             )
         return subprocess.run(
             command,
             env=dict(self.environment, FIXTURE_JOB_STATUS=str(job_status)),
             capture_output=True,
             text=True,
+            timeout=60,
         )
 
-    def test_setup_logs_are_saved_without_being_displayed(self):
+    def test_successful_setup_logs_are_saved_without_being_displayed(self):
         self.create_run()
         self.setup_submission()
         message = "Installing environment dependencies"
         self.environment["FIXTURE_SETUP_LOG"] = message
-        result = self.run_submission("--resume", "314", job_status=1)
-        self.assertEqual(result.returncode, 1, result.stdout)
+        result = self.run_submission("--resume", "314")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn(message, result.stdout + result.stderr)
         self.assertEqual((self.destination / "resume.log").read_text(), message + "\n")
 
     def test_resume_uses_configured_paths_and_command_line_overrides(self):
         self.create_run()
         self.setup_submission()
-        with self.config.open("a") as config:
-            config.write(f"REMOTE_DIR={shlex.quote(str(self.remote))}\n")
-            config.write(f"REMOTE_LOG_DIR={shlex.quote(str(self.logs))}\n")
+        with self.config.open("a", newline="\n") as config:
+            config.write(f"REMOTE_DIR={shlex.quote(shell_path(self.remote))}\n")
+            config.write(f"REMOTE_LOG_DIR={shlex.quote(shell_path(self.logs))}\n")
 
         result = self.run_submission("--resume", "314", use_config_paths=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue((self.destination / "job.json").is_file())
 
-        with self.config.open("a") as config:
+        with self.config.open("a", newline="\n") as config:
             config.write("REMOTE_DIR=/unused\nREMOTE_LOG_DIR=/unused\n")
         result = self.run_submission("--resume", "314")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -194,8 +232,9 @@ class SubmissionTests(unittest.TestCase):
         scancel = self.binary_dir / "scancel"
         scancel.write_text(
             "#!/usr/bin/env bash\n"
-            f"printf '%s\\n' \"$@\" > {shlex.quote(str(cancelled_job))}\n"
-            'exit "${FIXTURE_JOB_STATUS:-0}"\n'
+            f"printf '%s\\n' \"$@\" > {shlex.quote(shell_path(cancelled_job))}\n"
+            'exit "${FIXTURE_JOB_STATUS:-0}"\n',
+            newline="\n",
         )
         scancel.chmod(0o755)
 
@@ -253,8 +292,8 @@ class SubmissionTests(unittest.TestCase):
 
     def test_submission_downloads_the_registered_run(self):
         self.setup_submission()
-        with self.config.open("a") as config:
-            config.write(f"REMOTE_DIR={shlex.quote(str(self.remote))}\n")
+        with self.config.open("a", newline="\n") as config:
+            config.write(f"REMOTE_DIR={shlex.quote(shell_path(self.remote))}\n")
         source = self.root / "source"
         source.mkdir()
         entry = source / "experiment.py"
@@ -264,7 +303,7 @@ class SubmissionTests(unittest.TestCase):
             "(output / 'report.html').write_text('experiment report')\n"
         )
         batch = self.root / "fixture.sbatch"
-        batch.write_text('#!/usr/bin/env bash\nexec "$@"\n')
+        batch.write_text('#!/usr/bin/env bash\nexec "$@"\n', newline="\n")
         result = self.run_submission(
             str(entry), "--batch", str(batch), use_config_paths=True
         )

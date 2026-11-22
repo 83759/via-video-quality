@@ -1,11 +1,11 @@
-"""Untrained smoke baseline evaluated on the same test set as other methods."""
+"""Untrained infrastructure smoke check using development cases only."""
 
 import torch
 
 from experiments.common import create_run_dir, load_dataset
 from methods.dummy.method import DummyMethod
 from methods.frame_pipeline import FramePipeline
-from testing import test
+from testing import evaluate
 
 
 IMAGE_SIZE = (224, 224)
@@ -23,8 +23,9 @@ def run(dataset_config: dict):
     )
     dataset = load_dataset(dataset_config)
     print("Dummy experiment: untrained model", flush=True)
-    return test(
+    return evaluate(
         FramePipeline(method, batch_size=BATCH_SIZE, num_workers=0),
-        dataset,
+        dataset.train,
         output_dir=create_run_dir("dummy"),
+        split_name="development smoke check",
     )

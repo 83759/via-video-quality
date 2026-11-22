@@ -17,11 +17,12 @@ def main():
 
     output_path = Path(options["--output"].replace("%j", "314"))
     error_path = Path(options["--error"].replace("%j", "314"))
-    print("314", flush=True)
+    sys.stdout.buffer.write(b"314\n")
+    sys.stdout.buffer.flush()
 
     with output_path.open("w") as output, error_path.open("w") as error:
         result = subprocess.run(
-            ["bash", *arguments],
+            [os.environ.get("FIXTURE_BASH", "bash"), *arguments],
             cwd=options["--chdir"],
             env=dict(os.environ, SLURM_JOB_ID="314"),
             stdout=output,

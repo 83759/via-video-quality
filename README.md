@@ -10,16 +10,205 @@ cp config.example.json config.json
 Set your SCITAS SSH details in `.env` and the dataset directory in
 `config.json`. Both files are ignored by Git.
 
-Submit the example method to Jed.
+Training defaults to development mode. The existing case partitions, training,
+validation-loss checkpoint selection, and validation-F1 threshold selection are
+unchanged. These commands produce fitted validation diagnostics without reading
+held-out test images or making test predictions:
 
 ```sh
-./scripts/submit.sh src/main.py --batch slurm/jed.sbatch --config config.json
+python src/main.py --experiment cnn --config config.json
+python src/main.py --experiment branched_cnn --config config.json
+python src/main.py --experiment video_tcn --config config.json
+python src/main.py --experiment video_tcn_tune --config config.json
+python src/main.py --experiment dinov2_tcn --config config.json
+python src/main.py --experiment dinov2_tcn_tune --config config.json
 ```
 
-The script creates the remote `.venv`, installs dependencies, streams output,
-and saves logs in `results/<job-id>/`. Keep the terminal open while it runs.
+Runs retain their checkpoints, histories, thresholds, settings, and `splits.csv`.
+Metrics, predictions, and plots go under `validation/`. Settings record
+`final_test: false` and `validation_metrics: "development_fitted"`. Validation
+examples select checkpoints, thresholds, and tuning candidates, so these metrics
+are development/fitted results, not unbiased evidence of generalization or of
+threshold-tuning improvements.
 
-See [the dummy method](src/methods/dummy/method.py) for a runnable example of
-dataset loading, preprocessing, batching, and a model forward pass.
+The third value returned by training/search `run()` is the validation result by
+default, or the test result when final testing is explicitly enabled.
+
+Only after freezing the experimental protocol, explicitly opt into final testing:
+
+```sh
+python src/main.py --experiment cnn --config config.json --final-test
+python src/main.py --experiment branched_cnn --config config.json --final-test
+python src/main.py --experiment video_tcn --config config.json --final-test
+python src/main.py --experiment video_tcn_tune --config config.json --final-test
+python src/main.py --experiment dinov2_tcn --config config.json --final-test
+python src/main.py --experiment dinov2_tcn_tune --config config.json --final-test
+```
+
+The flag records `final_test: true`, retains validation diagnostics, and adds
+separate `test/` predictions and metrics using the selected checkpoint and saved
+thresholds. Tuning ranks candidates by validation loss and tests only its winner.
+These training commands start a fresh training run; the `*_tune` experiments
+rerun their searches. `--final-test` does not load an earlier run or resume
+training, and training commands reject `--checkpoint`. To test a selected checkpoint
+without retraining, use the standalone evaluation commands below.
+Repeated final-test evaluation used to choose models or settings invalidates the
+independence of the holdout; use validation during development.
+
+Standalone checkpoint evaluation loads saved weights and thresholds without
+training or threshold tuning, and also requires explicit opt-in:
+
+```sh
+python src/main.py --experiment cnn_evaluate --checkpoint PATH/best_cnn.pt --final-test
+python src/main.py --experiment video_tcn_evaluate --checkpoint PATH/best_video_tcn.pt --final-test
+python src/main.py --experiment dinov2_tcn_evaluate --checkpoint PATH/best_dinov2_tcn.pt --final-test
+```
+
+The DINOv2 experiments use a frozen pretrained ViT-S/14 encoder (`timm`) and
+cache 384-dimensional features for development videos only. Only the TCN and
+quality/event heads train; these experiments do not finetune DINOv2. They use the
+same development/fitted validation policy and opt-in final testing as ResNet18.
+No pretrained weights are downloaded by the synthetic test suite.
+
+Keep `splits.csv` beside the checkpoint. `cnn_evaluate` currently supports the
+standard CNN architecture. `cnn_explain --checkpoint PATH/best_cnn.pt` produces
+saliency and fitted validation diagnostics by default; append `--final-test` only
+when final testing is intended. The fixed Laplacian test baseline likewise requires
+`--experiment laplacian --final-test`.
+
+Run these submission commands in Bash (Git Bash on Windows). Set `dataset.root`
+to a dataset path accessible on Jed. Submit development training:
+
+```sh
+./scripts/submit.sh src/main.py --batch slurm/jed.sbatch --config config.json -- --experiment cnn
+```
+
+For an explicitly requested final evaluation, forward the flag after `--`:
+
+```sh
+./scripts/submit.sh src/main.py --batch slurm/jed.sbatch --config config.json -- --experiment cnn --final-test
+```
+
+For an untrained infrastructure smoke check using development cases:
+
+```sh
+./scripts/submit.sh src/main.py --batch slurm/jed.sbatch --config config.json -- --experiment dummy
+```
+
+Dummy checks remain flag-free and write their existing output layout; they do
+not predict held-out cases. They are execution checks, not clinical evidence.
+
+Before a clinical Izar run, create a private `.env.izar` from `.env.example`,
+set its host to `izar.hpc.epfl.ch`, and confirm the account and dataset access.
+The existing `config.json` must point to files accessible on Izar; a Jed scratch
+path is not assumed to be shared. Check frame paths, binary labels, case counts,
+and the saved train/validation separation before interpreting results.
+
+Use a different remote directory for each submission so queued or concurrent
+jobs cannot overwrite one another's source and configuration:
+
+```sh
+RUN_DIR="via-video-quality/runs/cnn-$(git rev-parse --short HEAD)-$(date -u +%Y%m%dT%H%M%SZ)-$RANDOM"
+./scripts/submit.sh src/main.py --batch slurm/izar.sbatch --env .env.izar \
+  --config config.json --remote-dir "$RUN_DIR" -- --experiment cnn
+```
+
+Record `RUN_DIR`, the Git revision, resolved package versions, and annotation
+fingerprints with the run. Resume retrieval with the same env file and remote
+directory. A verified existing environment can be selected with `--python`; that
+skips managed dependency setup, so check its Torch/CUDA compatibility first.
+The standard CNN saves loss values in `history.json`; it does not automatically
+render loss curves. Its validation predictions and metric plots are retained.
+
+`t0` denotes the moment acetic acid is applied. The current loader expects an
+integer extracted frame number and maps it to a sequence position; it does not
+convert timestamps or zero-based positions. Confirm the export's units against
+the actual annotations before temporal training. At 1 fps, matching integer
+ranges alone cannot establish which convention was used. Frame-only experiments
+also validate the exam CSV if it exists, although they do not train on `t0`.
+
+The script creates the remote `.venv`, installs dependencies, and streams output.
+Keep the terminal open while it runs. Each experiment registers its exact run
+directory in `results/jobs/<job-id>.json` using `SLURM_JOB_ID`. One job can
+register multiple runs. Submission and reconnect download only those registered
+directories; timestamp ordering is never used to select a job's outputs.
+The remote working directory, uploaded source, and Python environment are shared.
+
+`slurm/jed.sbatch` requests CPU resources on Jed; `slurm/izar.sbatch` requests
+one GPU on Izar. Set `REMOTE_DIR` and `REMOTE_LOG_DIR` in the selected env file,
+or override them with `--remote-dir` and `--log-dir`. Defaults are
+`via-video-quality` under the remote home and `logs` under that working directory.
+To retrieve an older job, use its original remote directories.
+
+Logs, the retained `job-id`, and the complete output tree are downloaded into
+`results/<job-id>/`. Relative paths are preserved. For CNN training this includes:
+
+```text
+results/<job-id>/
+  job-id
+  <job-id>.out
+  <job-id>.err
+  job.json
+  experiments/cnn/<timestamp>/
+    settings.json
+    history.json
+    splits.csv
+    thresholds.json
+    best_cnn.pt
+    validation/
+      predictions.csv
+      metrics_summary.csv
+      roc_curves.png
+      confusion_matrices.png
+      metrics_bar_chart.png
+```
+
+With `--final-test`, the run also contains `test/` with the same evaluation
+layout. Complete run directories are retrieved as before, including tuning
+trials; no submission or download flags need to change.
+
+Other experiments retain their own output structure inside their registered run.
+Files outside registered runs are not attributed to a job or copied into the
+repository root. Dataset paths in `config.json` resolve relative to that uploaded
+config.
+
+To reconnect or retry a failed download without submitting another job:
+
+```sh
+./scripts/submit.sh --resume <job-id>
+```
+
+To cancel a job, select the same cluster env file used for submission:
+
+```sh
+./scripts/submit.sh --cancel <job-id> --env .env
+```
+
+Cancellation does not download results; use resume afterward for partial
+outputs. Resume monitors and retrieves a job; it does not resume model training.
+
+Use the original `--env`, `--remote-dir`, `--log-dir`, and `--results-dir` overrides
+if any. Downloads are safe to repeat; a failed SSH transfer is reported and does
+not extract its partial archive over a previous download. Logs are retrieved even
+if artifact retrieval fails. Jobs submitted before this mapping existed can
+still have their logs retrieved; a warning explains that no experiment results
+were downloaded rather than attributing files from the shared directory to a job.
+
+If execution stops after `Uploading files...`, the script identifies the failed
+source archive or individual file upload and reports its exit code before any
+submission is attempted. SSH startup warnings alone do not identify the cause;
+keep the upload-step diagnostic with the warning when investigating a failure.
+Successful setup diagnostics are saved in `submission.log` or `resume.log`
+inside the job destination. Failed connections also print their diagnostics,
+including failures that return no job ID.
+Shell and batch files are checked out with LF endings through `.gitattributes`,
+as required by Slurm batch scripts.
+
+Offline regression checks (no Slurm submission), from PowerShell:
+
+```powershell
+$env:PYTHONPATH = 'src'
+python -m unittest discover -s tests -v
+```
 
 Run `./scripts/submit.sh --help` for options.

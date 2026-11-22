@@ -1,4 +1,4 @@
-"""Shared CNN training, validation threshold selection, and final testing."""
+"""Shared CNN training and fitted validation diagnostics, with optional testing."""
 
 import os
 from dataclasses import asdict, dataclass
@@ -9,6 +9,8 @@ from torch import nn
 
 from experiments.common import (
     create_run_dir,
+    evaluate_run,
+    evaluation_settings,
     load_dataset,
     save_settings,
     save_splits,
@@ -17,7 +19,6 @@ from experiments.common import (
 )
 from experiments.thresholds import tune_thresholds
 from methods.frame_pipeline import FramePipeline
-from testing import test
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,7 @@ def run_training(
     method_factory,
     experiment_name: str,
     settings: TrainingSettings,
+    final_test: bool = False,
 ):
     torch.manual_seed(settings.seed)
     method = method_factory()
@@ -52,7 +54,7 @@ def run_training(
     )
 
     output_dir = create_run_dir(experiment_name)
-    _save_run_settings(output_dir, method, settings)
+    _save_run_settings(output_dir, method, settings, final_test=final_test)
     save_splits(
         output_dir / "splits.csv",
         train=train_set,
@@ -70,10 +72,12 @@ def run_training(
         output_dir=output_dir,
     )
 
-    result = test(
+    result = evaluate_run(
         FramePipeline(method, batch_size=settings.batch_size, num_workers=num_workers),
         dataset,
-        output_dir=output_dir / "test",
+        validation_set,
+        output_dir=output_dir,
+        final_test=final_test,
     )
     return method, history, result
 
@@ -93,10 +97,13 @@ def _configure_workers(device: torch.device, max_workers: int) -> int:
     return num_workers
 
 
-def _save_run_settings(output_dir: Path, method, settings: TrainingSettings) -> None:
+def _save_run_settings(
+    output_dir: Path, method, settings: TrainingSettings, *, final_test: bool
+) -> None:
     parameter_count = sum(parameter.numel() for parameter in method.model.parameters())
     record = {
         **asdict(settings),
+        **evaluation_settings(final_test),
         "method": type(method).__name__,
         "parameter_count": parameter_count,
         "image_size": method.image_size,

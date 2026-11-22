@@ -63,34 +63,51 @@ and cache settings on the method pipeline, not on `testing.test`.
   `testing.evaluate` for validation and `testing.test(pipeline, dataset, ...)` for
   final evaluation on `dataset.test`. Do not use test results for grid search or
   threshold selection.
+- Training, tuning, and saliency default to development/fitted validation
+  diagnostics under `validation/`. Only an explicit `--final-test` may invoke
+  held-out evaluation, under `test/`. Record the choice in settings. Standalone
+  checkpoint and Laplacian test commands also require this flag; dummy smoke
+  checks use development cases without requiring it. Frozen feature extraction
+  must not read test images before final evaluation is explicitly requested.
 - Each runnable experiment owns its architecture choice and parameter values;
   experiments must not import other runnable experiments to reuse their settings
   or training procedure. Shared procedures belong in neutral helper modules.
 - `video_tcn` uses a frozen ImageNet ResNet-18 encoder and a temporal CNN over
   each complete video. Frame quality uses weighted BCE and visible t0 locations
-  use cross-entropy over frame positions. The exported numeric t0 values are
+  use cross-entropy over frame positions. `t0` is the moment acetic acid is
+  applied; confirm the annotation export's units before interpreting that task.
+  The loader assumes the exported numeric t0 values are
   matched to 1-based extracted frame numbers; blanks and `not visible` are
   excluded from event supervision and event metrics. Do not invent timestamps.
   Settings belong in `src/experiments/video_tcn/experiment.py`; cached image features live
   under `results/features/resnet18/`, keyed by encoder and source image metadata.
   Only the temporal model trains. It restores the best combined validation-loss
-  checkpoint before threshold tuning and final testing.
+  checkpoint before threshold tuning and fitted validation evaluation. Final
+  testing is optional and requires `--final-test`.
 - `video_tcn_tune` owns its search settings in
   `src/experiments/video_tcn_tune/experiment.py`. Trials share one development
   split and fixed loss weights, stop early without validation improvement, and
   are ranked by their best combined validation loss. Only the selected checkpoint
-  reaches the shared test set. Save per-trial diagnostics under `trials/`, the
+  may reach the shared test set, and only with `--final-test`. Save per-trial
+  diagnostics under `trials/`, the
   comparison in `trials.csv`, and the selected trial in `selection.json`.
   Shared video training helpers belong in `src/experiments/video_tcn/training.py`;
   do not import settings or procedures from another runnable experiment.
+- `dinov2_tcn` and `dinov2_tcn_tune` follow the same validation-only policy,
+  using frozen pretrained DINOv2 ViT-S/14 features and their own experiment
+  settings. Extract development cases only until explicit final testing. The
+  encoder is frozen, not finetuned. `dinov2_tcn_evaluate` requires `--final-test`
+  and restores saved temporal architecture and thresholds without retraining.
 - All experiments use `src/testing/pipeline.py`. Optional event reports in
   `src/testing/events.py` export t0 scores, predictions, error metrics, and an
   error plot without running a model. `video_tcn_evaluate --checkpoint PATH` evaluates saved temporal
-  weights and thresholds with the same frozen encoder and shared test split.
+  weights and thresholds with the same frozen encoder and shared test split;
+  this command requires `--final-test`.
 - The baseline and branched CNN experiments supply their own settings to
   `src/experiments/cnn_training.py`. It restores the best validation checkpoint
-  and chooses per-label thresholds maximizing validation F1 before calling the
-  common test pipeline. Thresholds are saved in the checkpoint and recorded in
+  and chooses per-label thresholds maximizing validation F1 before reporting
+  fitted validation diagnostics. Only `--final-test` enables the common test
+  pipeline. Thresholds are saved in the checkpoint and recorded in
   `thresholds.json`; labels missing either validation class retain their initial
   threshold. Release persistent training and
   validation workers before starting test workers.

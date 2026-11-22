@@ -3,8 +3,8 @@
 Follows the exact feature caching and sequence modeling design as video_tcn,
 replacing the frozen ResNet-18 encoder with a DINOv2 ViT-Small backbone.
 Features (384-D) are extracted once in inference mode and cached on disk.
-The temporal model trains on the cached sequences with zero image overhead
-and no risk of GPU out-of-memory.
+Only the temporal model trains on the cached sequences; image encoding is a
+separate inference step and still requires memory for its frame batches.
 """
 
 import os
@@ -14,7 +14,10 @@ import torch
 
 from experiments.common import (
     create_run_dir,
+    evaluate_run,
+    evaluation_settings,
     load_dataset,
+    load_split,
     save_settings,
     save_splits,
 )
@@ -27,7 +30,6 @@ from experiments.video_tcn.training import (
 )
 from methods.dinov2_tcn import DINOv2Encoder, DINOv2TCNMethod
 from methods.video_tcn.pipeline import VideoPipeline
-from testing import test
 
 
 NUM_EPOCHS = int(os.environ.get("NUM_EPOCHS", "20"))
@@ -48,7 +50,7 @@ FEATURE_CACHE = Path("results/features/dinov2")
 EXAMS_FILE = "annotations_exams.csv"
 
 
-def run(dataset_config: dict):
+def run(dataset_config: dict, *, final_test: bool = False):
     torch.manual_seed(SEED)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     num_workers = configure_workers(device, max_workers=MAX_DATA_WORKERS)
@@ -73,7 +75,7 @@ def run(dataset_config: dict):
         num_workers=num_workers,
     )
 
-    features = pipeline.transform(dataset)
+    features = pipeline.transform(dataset.train)
     train_set, validation_set = split_development_videos(
         features, train_ratio=TRAIN_RATIO, seed=SEED
     )
@@ -84,7 +86,8 @@ def run(dataset_config: dict):
         test=dataset.test,
     )
 
-    _save_experiment_settings(output_dir, method)
+    validation_frames = load_split(dataset, output_dir / "splits.csv", "validation")
+    _save_experiment_settings(output_dir, method, final_test=final_test)
     history = _train(pipeline, train_set, validation_set, output_dir)
     save_loss_diagnostics(history, output_dir, t0_weight=T0_LOSS_WEIGHT)
     threshold_selection = tune_thresholds(
@@ -95,10 +98,12 @@ def run(dataset_config: dict):
     method.save(output_dir / "best_dinov2_tcn.pt")
     save_settings(output_dir / "thresholds.json", threshold_selection)
 
-    result = test(
+    result = evaluate_run(
         pipeline,
         dataset,
-        output_dir=output_dir / "test",
+        validation_frames,
+        output_dir=output_dir,
+        final_test=final_test,
     )
     return method, history, result
 
@@ -137,10 +142,13 @@ def _train(
     )
 
 
-def _save_experiment_settings(output_dir: Path, method: DINOv2TCNMethod) -> None:
+def _save_experiment_settings(
+    output_dir: Path, method: DINOv2TCNMethod, *, final_test: bool
+) -> None:
     save_settings(
         output_dir / "settings.json",
         {
+            **evaluation_settings(final_test),
             "method": type(method).__name__,
             "encoder": "vit_small_patch14_dinov2.lvd142m",
             "encoder_frozen": True,

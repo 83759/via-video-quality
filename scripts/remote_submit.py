@@ -1,6 +1,5 @@
 """Submit or reconnect to a Slurm job and stream its logs over SSH."""
 
-import fcntl
 import hashlib
 import json
 import os
@@ -103,6 +102,8 @@ class JobMonitor:
 
 def prepare_environment(work_dir: Path) -> Path:
     """Create the project environment and refresh changed requirements."""
+    import fcntl
+
     environment_dir = work_dir / ".venv"
     python = environment_dir / "bin" / "python"
     requirements = work_dir / "requirements.txt"
@@ -256,6 +257,8 @@ def main() -> int:
 
     if not python_bin:
         python_bin = str(prepare_environment(work_dir))
+    elif "/" in python_bin or "\\" in python_bin:
+        python_bin = str(Path(python_bin).expanduser().resolve())
 
     job_command = [
         str(work_dir / batch_name),

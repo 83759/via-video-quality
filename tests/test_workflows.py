@@ -267,6 +267,7 @@ class WorkflowTests(unittest.TestCase):
         np.testing.assert_allclose(restored.predict(images).scores, expected.scores)
 
     def test_cnn_releases_training_workers_before_testing(self):
+        from experiments import common
         from experiments import cnn_training
         from experiments.cnn import experiment
 
@@ -287,10 +288,10 @@ class WorkflowTests(unittest.TestCase):
                 patch.object(cnn_training, "create_run_dir", return_value=self.root)
             )
             test_call = stack.enter_context(
-                patch.object(cnn_training, "test", side_effect=check_workers_and_test)
+                patch.object(common, "test", side_effect=check_workers_and_test)
             )
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
-            _, history, result = experiment.run({"root": self.root})
+            _, history, result = experiment.run({"root": self.root}, final_test=True)
 
         test_call.assert_called_once()
         self.assertEqual(history["best_epoch"], 1)
@@ -346,7 +347,9 @@ class WorkflowTests(unittest.TestCase):
                 patch.object(cnn_training, "create_run_dir", return_value=output)
             )
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
-            method, history, result = branched_cnn.run({"root": self.root})
+            method, history, result = branched_cnn.run(
+                {"root": self.root}, final_test=True
+            )
             restored = branched_cnn.build_method(device=torch.device("cpu"))
 
         create_run.assert_called_once_with("branched_cnn")
@@ -449,6 +452,55 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(
             all(parameter.grad is None for parameter in method.model.parameters())
         )
+
+    def test_saliency_run_restores_and_uses_per_label_thresholds(self):
+        from experiments.cnn import explain
+
+        method = self.cnn()
+        method.threshold = [0.1, 0.2, 0.3, 0.4, 0.5]
+        dataset = self.dataset(method)
+        train, validation = split_cases(dataset.train, train_ratio=0.8, seed=42)
+        checkpoint = self.root / "best_cnn.pt"
+        method.save(checkpoint)
+        save_splits(
+            self.root / "splits.csv",
+            train=train,
+            validation=validation,
+            test=dataset.test,
+        )
+        output = self.root / "saliency"
+        output.mkdir()
+        restored = self.cnn()
+
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(
+                patch.object(explain, "build_method", return_value=restored)
+            )
+            stack.enter_context(
+                patch.object(explain, "create_run_dir", return_value=output)
+            )
+            panels = stack.enter_context(
+                patch.object(
+                    explain, "plot_attribution_panel", wraps=explain.plot_attribution_panel
+                )
+            )
+            stack.enter_context(
+                patch(
+                    "experiments.common.test",
+                    side_effect=AssertionError("Saliency must not evaluate test by default"),
+                )
+            )
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            explain.run({"root": self.root}, checkpoint_path=checkpoint)
+
+        self.assertEqual(restored.threshold, method.threshold)
+        self.assertEqual(panels.call_count, len(explain.DEFECTS_TO_ANALYZE))
+        for call in panels.call_args_list:
+            name = call.kwargs["target_name"]
+            self.assertEqual(
+                call.kwargs["threshold"], method.threshold[TARGET_NAMES.index(name)]
+            )
+            self.assertTrue(call.kwargs["output_path"].is_file())
 
 
 if __name__ == "__main__":

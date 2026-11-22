@@ -1,4 +1,4 @@
-"""Compare DINOv2 temporal CNN settings on validation data, then test the selected model."""
+"""Compare DINOv2 temporal settings on validation, with optional winner testing."""
 
 import csv
 import shutil
@@ -12,6 +12,8 @@ from torch.utils.data import Subset
 from experiments.common import (
     case_ids,
     create_run_dir,
+    evaluate_run,
+    evaluation_settings,
     load_dataset,
     save_settings,
     save_splits,
@@ -25,7 +27,7 @@ from experiments.video_tcn.training import (
 )
 from methods.dinov2_tcn import DINOv2Encoder, DINOv2TCNMethod
 from methods.video_tcn.pipeline import VideoPipeline
-from testing import evaluate, test
+from testing import evaluate
 
 
 @dataclass(frozen=True)
@@ -64,12 +66,12 @@ FEATURE_CACHE = Path("results/features/dinov2")
 EXAMS_FILE = "annotations_exams.csv"
 
 
-def run(dataset_config: dict):
+def run(dataset_config: dict, *, final_test: bool = False):
     torch.manual_seed(SEED)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     num_workers = configure_workers(device, max_workers=MAX_DATA_WORKERS)
     output_dir = create_run_dir("dinov2_tcn_tune")
-    _save_search_settings(output_dir)
+    _save_search_settings(output_dir, final_test=final_test)
 
     dataset = load_dataset(dataset_config, exams_file=EXAMS_FILE)
     if not dataset.exams_file.is_file():
@@ -82,8 +84,8 @@ def run(dataset_config: dict):
         batch_size=FEATURE_BATCH_SIZE,
         num_workers=num_workers,
     )
-    # Load all cached features (or extract if missing)
-    features = pipeline.transform(dataset)
+    # Load development features from cache, or extract them if missing.
+    features = pipeline.transform(dataset.train)
     train_set, validation_set = split_development_videos(
         features, train_ratio=TRAIN_RATIO, seed=SEED
     )
@@ -136,7 +138,13 @@ def run(dataset_config: dict):
     pipeline.method = DINOv2TCNMethod.from_checkpoint(
         output_dir / "best_dinov2_tcn.pt", device=device
     )
-    result = test(pipeline, dataset, output_dir=output_dir / "test")
+    result = evaluate_run(
+        pipeline,
+        dataset,
+        validation_frames,
+        output_dir=output_dir,
+        final_test=final_test,
+    )
     return pipeline.method, trials, result
 
 
@@ -160,7 +168,10 @@ def _run_trial(
     criterion,
     output_dir: Path,
 ) -> dict:
-    save_settings(output_dir / "settings.json", asdict(candidate))
+    save_settings(
+        output_dir / "settings.json",
+        {**asdict(candidate), **evaluation_settings(False)},
+    )
     method = pipeline.method
     optimizer = torch.optim.Adam(
         method.model.parameters(),
@@ -184,7 +195,7 @@ def _run_trial(
         pipeline,
         validation_frames,
         output_dir=output_dir / "validation",
-        split_name="validation",
+        split_name="development/fitted validation",
         make_plots=False,
     )
     best_index = history["best_epoch"] - 1
@@ -231,10 +242,11 @@ def _select_trial(row: dict, trial_dir: Path, output_dir: Path) -> None:
     )
 
 
-def _save_search_settings(output_dir: Path) -> None:
+def _save_search_settings(output_dir: Path, *, final_test: bool) -> None:
     save_settings(
         output_dir / "settings.json",
         {
+            **evaluation_settings(final_test),
             "method": "DINOv2TCNMethod",
             "encoder": "vit_small_patch14_dinov2.lvd142m",
             "encoder_frozen": True,
