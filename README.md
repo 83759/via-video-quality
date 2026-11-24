@@ -98,27 +98,61 @@ For an untrained infrastructure smoke check using development cases:
 Dummy checks remain flag-free and write their existing output layout; they do
 not predict held-out cases. They are execution checks, not clinical evidence.
 
-Before a clinical Izar run, create a private `.env.izar` from `.env.example`,
-set its host to `izar.hpc.epfl.ch`, and confirm the account and dataset access.
-The existing `config.json` must point to files accessible on Izar; a Jed scratch
-path is not assumed to be shared. Check frame paths, binary labels, case counts,
-and the saved train/validation separation before interpreting results.
+For CNN training on Izar, prepare your own ignored configuration files locally:
+
+```sh
+cp .env.example .env.izar
+cp config.example.json config.izar.json
+```
+
+Set `SSH_HOST=izar.hpc.epfl.ch`, your own `SSH_USER`, and your SSH port/key
+settings in `.env.izar`. Set `dataset.root` in `config.izar.json` to your
+authorized dataset directory on Izar, with `annotations_frames.csv` available.
+A Jed scratch path is not assumed to be shared. Do not commit these files.
+
+Use your own existing Python 3.10 virtual environment with the project
+requirements installed and compatible with the module stack listed in
+`slurm/izar.cnn.sbatch`. When preparing that environment on Izar, load those same
+modules first. The batch loads GCC 11.3.0, CUDA-enabled OpenMPI 4.1.3,
+PyTorch 2.0.1, torchvision 0.15.2, and scikit-learn 1.1.1. It derives your
+environment's package directory from the supplied interpreter and prepends it
+to `PYTHONPATH`, ahead of the cluster packages. No account-specific path is built
+into either module-loading batch file.
 
 Use a different remote directory for each submission so queued or concurrent
 jobs cannot overwrite one another's source and configuration:
 
 ```sh
+REMOTE_PYTHON=/absolute/remote/path/to/your-venv/bin/python
 RUN_DIR="via-video-quality/runs/cnn-$(git rev-parse --short HEAD)-$(date -u +%Y%m%dT%H%M%SZ)-$RANDOM"
-./scripts/submit.sh src/main.py --batch slurm/izar.sbatch --env .env.izar \
-  --config config.json --remote-dir "$RUN_DIR" -- --experiment cnn
+./scripts/submit.sh src/main.py --batch slurm/izar.cnn.sbatch --env .env.izar \
+  --config config.izar.json --python "$REMOTE_PYTHON" \
+  --remote-dir "$RUN_DIR" -- --experiment cnn
 ```
+
+Replace `REMOTE_PYTHON` with your environment's absolute path on Izar; local
+`$HOME` may refer to a different machine. The interpreter must also work on the
+login node because submission uses it before batch module initialization.
+`--python` reuses that environment and skips managed dependency installation.
+The CNN batch requests one GPU, 8 CPUs, 32 GB RAM, and **2 hours**. Training
+remains validation-only; do not append `--final-test` for development runs.
+For a module-based infrastructure check, use `slurm/izar.modules.sbatch` and
+`--experiment dummy` instead (one-hour limit, no training).
 
 Record `RUN_DIR`, the Git revision, resolved package versions, and annotation
 fingerprints with the run. Resume retrieval with the same env file and remote
-directory. A verified existing environment can be selected with `--python`; that
-skips managed dependency setup, so check its Torch/CUDA compatibility first.
+directory and interpreter:
+
+```sh
+./scripts/submit.sh --resume JOB_ID --env .env.izar \
+  --python "$REMOTE_PYTHON" --remote-dir "$RUN_DIR"
+```
+
 The standard CNN saves loss values in `history.json`; it does not automatically
 render loss curves. Its validation predictions and metric plots are retained.
+The first clinical Izar run is summarized in
+[CNN run 3263288](docs/experiments/cnn-izar-3263288.md), including fitted-validation
+metrics and the limitations of historical comparisons.
 
 `t0` denotes the moment acetic acid is applied. The current loader expects an
 integer extracted frame number and maps it to a sequence position; it does not
