@@ -16,6 +16,8 @@ EXPERIMENTS = {
     "dinov2_tcn": "experiments.dinov2_tcn.experiment",
     "dinov2_tcn_tune": "experiments.dinov2_tcn_tune.experiment",
     "dinov2_tcn_evaluate": "experiments.dinov2_tcn.evaluate",
+    "dinov3_resnet": "experiments.dinov3_resnet.experiment",
+    "dinov3_resnet_evaluate": "experiments.dinov3_resnet.evaluate",
     "laplacian": "experiments.laplacian.experiment",
     "dummy": "experiments.dummy.experiment",
     "cnn_evaluate": "experiments.cnn.evaluate",
@@ -56,6 +58,7 @@ def main() -> None:
             "cnn_evaluate",
             "video_tcn_evaluate",
             "dinov2_tcn_evaluate",
+            "dinov3_resnet_evaluate",
             "laplacian",
         ):
             if not args.final_test:
@@ -68,6 +71,7 @@ def main() -> None:
             "cnn_explain",
             "video_tcn_evaluate",
             "dinov2_tcn_evaluate",
+            "dinov3_resnet_evaluate",
         ):
             raise ValueError("--checkpoint is only used by checkpoint experiments")
         experiment = import_module(EXPERIMENTS[args.experiment])
