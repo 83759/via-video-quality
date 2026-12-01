@@ -31,14 +31,19 @@ class ResNet18Encoder(nn.Module):
 
 
 class TemporalBlock(nn.Module):
-    def __init__(self, width: int, dilation: int, dropout: float):
+    def __init__(
+        self, width: int, dilation: int, dropout: float, kernel_size: int = 3
+    ):
         super().__init__()
+        if kernel_size < 1 or kernel_size % 2 == 0:
+            raise ValueError("Temporal kernel size must be a positive odd number")
         self.layers = nn.Sequential(
             nn.Conv1d(
                 width,
                 width,
-                kernel_size=3,
-                padding=dilation,
+                kernel_size=kernel_size,
+                # Centered padding keeps one output per input frame.
+                padding=dilation * (kernel_size - 1) // 2,
                 dilation=dilation,
             ),
             nn.ReLU(),

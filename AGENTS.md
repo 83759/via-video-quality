@@ -98,6 +98,18 @@ and cache settings on the method pipeline, not on `testing.test`.
   settings. Extract development cases only until explicit final testing. The
   encoder is frozen, not finetuned. `dinov2_tcn_evaluate` requires `--final-test`
   and restores saved temporal architecture and thresholds without retraining.
+- `dinov3_resnet` predicts blurry, reflections, blood, and occlusion with a
+  temporal CNN over frozen DINOv3 ViT-S/16 features, and ROI and t0 with a
+  finetuned ResNet-18 on whole, uncropped frames without temporal context.
+  Each branch selects one searched setting by validation loss.
+  `dinov3_resnet_evaluate --checkpoint RUN/best_temporal.pt --final-test`
+  restores both branches and thresholds without retraining.
+- `dinov2_tcn_roi --checkpoint DINOV2_TCN.pt` keeps a fitted `dinov2_tcn`
+  frozen for every other output and trains an ROI-only DINOv2 ViT-S/14 copy
+  on letterboxed whole frames with augmentation, reusing that checkpoint's
+  development split. The number of trainable final blocks is chosen by ROI
+  validation loss. `dinov2_tcn_roi_evaluate --checkpoint RUN/best_roi.pt
+  --final-test` restores both models without retraining.
 - All experiments use `src/testing/pipeline.py`. Optional event reports in
   `src/testing/events.py` export t0 scores, predictions, error metrics, and an
   error plot without running a model. `video_tcn_evaluate --checkpoint PATH` evaluates saved temporal
