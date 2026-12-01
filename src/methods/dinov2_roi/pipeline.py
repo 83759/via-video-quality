@@ -1,0 +1,132 @@
+"""Combine a fitted DINOv2 temporal model with the ROI-only frame branch."""
+
+import sys
+from pathlib import Path
+
+from torch.utils.data import DataLoader, Dataset, Subset
+from tqdm import tqdm
+
+from data import TARGET_NAMES
+from methods.base import DatasetPredictions
+from methods.dinov2_roi.model import LetterboxFrames
+from methods.frame_pipeline import FrameInputs
+from methods.video_tcn.features import extract_video_features
+from methods.video_tcn.pipeline import VideoPipeline
+
+
+ROI_INDEX = TARGET_NAMES.index("roi")
+
+
+class ROIFrames(Dataset):
+    """Individual cached frames of the given videos with their ROI targets."""
+
+    def __init__(self, images: dict, videos, targets):
+        self.images = images
+        self.targets = targets
+        self.frames = [
+            (video.case_id, position, frame_index)
+            for video in videos
+            for position, frame_index in enumerate(video.indices)
+        ]
+
+    def __len__(self) -> int:
+        return len(self.frames)
+
+    def __getitem__(self, index: int):
+        case_id, position, frame_index = self.frames[index]
+        return (
+            self.images[case_id][position],
+            self.targets[frame_index, ROI_INDEX : ROI_INDEX + 1],
+        )
+
+
+class DINOv2ROIPipeline:
+    def __init__(
+        self,
+        temporal_method,
+        roi_method,
+        *,
+        encoder,
+        feature_cache_dir: Path,
+        image_cache_dir: Path,
+        batch_size: int,
+        num_workers: int,
+    ):
+        self.roi_method = roi_method
+        self.image_cache_dir = image_cache_dir
+        self.batch_size = batch_size
+        self.num_workers = num_workers
+        # Predicts every label and t0 from cached DINOv2 features.
+        self.features = VideoPipeline(
+            temporal_method,
+            encoder=encoder,
+            cache_dir=feature_cache_dir,
+            batch_size=batch_size,
+            num_workers=num_workers,
+        )
+        self._images = {}
+
+    def frame_loader(self, video_features, cases, *, batch_size: int, shuffle=False):
+        """Yield shuffled frames from many videos for training the ROI branch."""
+        videos = self._videos(video_features, cases)
+        frames = ROIFrames(self._images, videos, video_features.dataset.targets)
+        return DataLoader(frames, batch_size=batch_size, shuffle=shuffle)
+
+    def video_loader(self, video_features, cases=None):
+        """Yield all cached frames of one video at a time."""
+        source = video_features.dataset
+        return [
+            {
+                "case_id": video.case_id,
+                "images": self._images[video.case_id],
+                "target": source.targets[list(video.indices)],
+                "frame_index": [source.samples[i].frame_index for i in video.indices],
+            }
+            for video in self._videos(video_features, cases)
+        ]
+
+    def predict(self, dataset) -> DatasetPredictions:
+        """Predict with the temporal model, then replace its ROI column."""
+        predictions = self.features.predict(dataset)
+        rows = {identifier: row for row, identifier in enumerate(predictions.identifiers)}
+
+        video_features = self.features.transform(dataset)
+        for video in tqdm(
+            self.video_loader(video_features),
+            desc="ROI prediction",
+            file=sys.stdout,
+            mininterval=0.5,
+        ):
+            roi = self.roi_method.predict(video["images"])
+            indices = [rows[(video["case_id"], frame)] for frame in video["frame_index"]]
+            predictions.scores[indices, ROI_INDEX] = roi.scores[:, 0]
+            predictions.labels[indices, ROI_INDEX] = roi.labels[:, 0]
+        return predictions
+
+    def _videos(self, video_features, cases):
+        videos = [
+            video
+            for video in video_features.samples
+            if cases is None or video.case_id in cases
+        ]
+        self._cache_images(video_features.dataset, videos)
+        return videos
+
+    def _cache_images(self, source, videos) -> None:
+        # Decoding full-resolution frames dominates training time, so each
+        # frame is letterboxed once and kept in memory and on disk.
+        missing = [video for video in videos if video.case_id not in self._images]
+        if not missing:
+            return
+        frames = LetterboxFrames()
+        indices = [index for video in missing for index in video.indices]
+        self._images.update(
+            extract_video_features(
+                frames,
+                FrameInputs(Subset(source, indices), frames.preprocess),
+                cache_dir=self.image_cache_dir,
+                batch_size=self.batch_size,
+                num_workers=self.num_workers,
+                device=self.roi_method.device,
+            )
+        )
