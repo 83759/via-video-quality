@@ -2,6 +2,9 @@
 
 import sys
 from pathlib import Path
+from typing import Callable, Optional
+
+import torch
 
 from torch.utils.data import DataLoader, Dataset, Subset
 from tqdm import tqdm
@@ -18,10 +21,11 @@ ROI_INDEX = TARGET_NAMES.index("roi")
 
 
 class ROIFrames(Dataset):
-    """Individual cached frames of the given videos with their ROI targets."""
+    """Individual cached frames of the given videos with extra values and ROI targets."""
 
-    def __init__(self, images: dict, videos, targets):
+    def __init__(self, images: dict, extra: dict, videos, targets):
         self.images = images
+        self.extra = extra
         self.targets = targets
         self.frames = [
             (video.case_id, position, frame_index)
@@ -36,6 +40,7 @@ class ROIFrames(Dataset):
         case_id, position, frame_index = self.frames[index]
         return (
             self.images[case_id][position],
+            self.extra[case_id][position],
             self.targets[frame_index, ROI_INDEX : ROI_INDEX + 1],
         )
 
@@ -51,8 +56,11 @@ class DINOv2ROIPipeline:
         image_cache_dir: Path,
         batch_size: int,
         num_workers: int,
+        extra_inputs: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
     ):
+        """extra_inputs maps a video's temporal features to the ROI branch's extra values."""
         self.roi_method = roi_method
+        self.extra_inputs = extra_inputs
         self.image_cache_dir = image_cache_dir
         self.batch_size = batch_size
         self.num_workers = num_workers
@@ -69,7 +77,8 @@ class DINOv2ROIPipeline:
     def frame_loader(self, video_features, cases, *, batch_size: int, shuffle=False):
         """Yield shuffled frames from many videos for training the ROI branch."""
         videos = self._videos(video_features, cases)
-        frames = ROIFrames(self._images, videos, video_features.dataset.targets)
+        extra = {video.case_id: self._extra(video_features, video) for video in videos}
+        frames = ROIFrames(self._images, extra, videos, video_features.dataset.targets)
         return DataLoader(frames, batch_size=batch_size, shuffle=shuffle)
 
     def video_loader(self, video_features, cases=None):
@@ -79,6 +88,7 @@ class DINOv2ROIPipeline:
             {
                 "case_id": video.case_id,
                 "images": self._images[video.case_id],
+                "extra": self._extra(video_features, video),
                 "target": source.targets[list(video.indices)],
                 "frame_index": [source.samples[i].frame_index for i in video.indices],
             }
@@ -97,11 +107,16 @@ class DINOv2ROIPipeline:
             file=sys.stdout,
             mininterval=0.5,
         ):
-            roi = self.roi_method.predict(video["images"])
+            roi = self.roi_method.predict(video["images"], video["extra"])
             indices = [rows[(video["case_id"], frame)] for frame in video["frame_index"]]
             predictions.scores[indices, ROI_INDEX] = roi.scores[:, 0]
             predictions.labels[indices, ROI_INDEX] = roi.labels[:, 0]
         return predictions
+
+    def _extra(self, video_features, video) -> torch.Tensor:
+        if self.extra_inputs is None:
+            return torch.zeros(len(video.indices), 0)
+        return self.extra_inputs(video_features.features[video.case_id])
 
     def _videos(self, video_features, cases):
         videos = [

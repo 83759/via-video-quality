@@ -110,6 +110,16 @@ and cache settings on the method pipeline, not on `testing.test`.
   development split. The number of trainable final blocks is chosen by ROI
   validation loss. `dinov2_tcn_roi_evaluate --checkpoint RUN/best_roi.pt
   --final-test` restores both models without retraining.
+- `dinov2_best_per_label` takes each label and t0 from whichever candidate
+  scores best on validation: a frozen fitted `dinov2_tcn`; a temporal CNN over
+  frozen DINOv2 features of whole portrait frames, with patch tokens also
+  averaged over a frozen cervix U-Net mask and a frame-wise ROI head reading
+  the mask statistics; and, for ROI only, a finetuned DINOv2 that also reads
+  those statistics. The last two train here, on the `dinov2_tcn` checkpoint's
+  split. The U-Net weights are not in the repository; place them at
+  `results/models/cervix_segmentation/resnet34_best_model.pth`.
+  `dinov2_best_per_label_evaluate --checkpoint RUN/best_roi.pt --final-test`
+  restores the run without retraining.
 - All experiments use `src/testing/pipeline.py`. Optional event reports in
   `src/testing/events.py` export t0 scores, predictions, error metrics, and an
   error plot without running a model. `video_tcn_evaluate --checkpoint PATH` evaluates saved temporal

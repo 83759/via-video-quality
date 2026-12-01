@@ -18,6 +18,10 @@ class VideoPredictions(Predictions):
 
 
 class DINOv2TCNMethod(TorchMethod):
+    # Subclasses may swap the temporal model for one with other frame features.
+    model_class = DINOv2TemporalCNN
+    feature_size = DINOV2_FEATURE_SIZE
+
     def __init__(
         self,
         *,
@@ -28,14 +32,14 @@ class DINOv2TCNMethod(TorchMethod):
         device: torch.device,
     ):
         self.architecture = {
-            "feature_size": DINOV2_FEATURE_SIZE,
+            "feature_size": self.feature_size,
             "width": width,
             "dilations": tuple(dilations),
             "dropout": dropout,
             "num_labels": len(TARGET_NAMES),
         }
         super().__init__(
-            DINOv2TemporalCNN(**self.architecture),
+            self.model_class(**self.architecture),
             target_names=TARGET_NAMES,
             image_size=(224, 224),
             threshold=threshold,

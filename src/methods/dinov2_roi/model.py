@@ -52,10 +52,13 @@ def dinov2_backbone(*, pretrained: bool = True) -> nn.Module:
 class ROIViT(nn.Module):
     """DINOv2 with only its last trainable_blocks blocks and the head training.
 
-    The head reads the class token and the mean patch token.
+    The head reads the class token, the mean patch token, and extra_features
+    precomputed values per frame.
     """
 
-    def __init__(self, backbone: nn.Module, *, trainable_blocks: int):
+    def __init__(
+        self, backbone: nn.Module, *, trainable_blocks: int, extra_features: int = 0
+    ):
         super().__init__()
         if not 0 <= trainable_blocks <= len(backbone.blocks):
             raise ValueError("trainable_blocks exceeds the backbone depth")
@@ -66,7 +69,7 @@ class ROIViT(nn.Module):
                 block.requires_grad_(True)
             self.backbone.norm.requires_grad_(True)
 
-        width = 2 * backbone.embed_dim
+        width = 2 * backbone.embed_dim + extra_features
         self.head = nn.Sequential(
             nn.Linear(width, 256),
             nn.GELU(),
@@ -76,9 +79,9 @@ class ROIViT(nn.Module):
         self.register_buffer("mean", torch.tensor(IMAGENET_MEAN).view(1, 3, 1, 1))
         self.register_buffer("std", torch.tensor(IMAGENET_STD).view(1, 3, 1, 1))
 
-    def forward(self, images: torch.Tensor) -> torch.Tensor:
+    def forward(self, images: torch.Tensor, extra: torch.Tensor) -> torch.Tensor:
         pixels = (images.float() / 255 - self.mean) / self.std
         tokens = self.backbone.forward_features(pixels)
         class_token = tokens[:, 0]
         patch_mean = tokens[:, self.backbone.num_prefix_tokens :].mean(dim=1)
-        return self.head(torch.cat([class_token, patch_mean], dim=1))
+        return self.head(torch.cat([class_token, patch_mean, extra], dim=1))

@@ -174,7 +174,7 @@ def _optimizer(method: ROIMethod) -> torch.optim.Optimizer:
 
 def _positive_weight(loader) -> torch.Tensor:
     """Return (negatives / positives) ** CLASS_WEIGHT_POWER for ROI frames."""
-    targets = torch.cat([target for _, target in loader.dataset])
+    targets = torch.cat([target for *_, target in loader.dataset])
     positives = targets.sum().clamp(min=1)
     negatives = (len(targets) - targets.sum()).clamp(min=1)
     return (negatives / positives).pow(CLASS_WEIGHT_POWER).view(1)
