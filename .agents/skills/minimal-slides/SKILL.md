@@ -28,7 +28,9 @@ A slide is one title and one picture. The speaker says the rest.
 - No periods anywhere.
 - Put no text outside the visualization except the title, the logo, and the
   slide number.
-- Labels inside the visualization are one to three words.
+- Keep labels inside the visualization short, about one to three words. This
+  is a guideline, not a hard limit: a slightly longer label is fine when it is
+  clearer, such as an equation or a value written as "Kernel = 3".
 - Spell out jargon instead of abbreviating it ("Average precision", not "AP").
   Name the subject whenever a number could belong to more than one thing.
 - Write plainly, the way a person would say it. Avoid marketing words and
@@ -117,5 +119,5 @@ template needs a login to download, ask the user to put it in the project.
 
 Render every slide and look at it before handing it over. Check for overlaps,
 cramped labels, a chart crowding the title, empty regions, and colors outside
-the palette. Count the words in every label and title. When the user says
+the palette. Check that labels stay short and titles stay within 10 words. When the user says
 something is unclear or crowded, the fix is usually to delete something.
