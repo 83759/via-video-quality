@@ -94,7 +94,7 @@ function predictions(settings, labelScores, t0Scores, roiScores) {
 }
 
 async function decode(photo) {
-  const bitmap = await createImageBitmap(photo);
+  const bitmap = await createImageBitmap(new Blob([photo], { type: "image/jpeg" }));
   const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
   const context = canvas.getContext("2d");
   context.drawImage(bitmap, 0, 0);

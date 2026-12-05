@@ -21,7 +21,7 @@ const screens = ["start-screen", "record-screen", "process-screen", "result-scre
 let models;
 let recording;
 let photos = [];
-let photoUrls = [];
+let photoUrl;
 let result;
 
 main();
@@ -105,7 +105,7 @@ async function record() {
       },
     });
     closeCamera(stream);
-    keepPhotos(captured);
+    photos = captured;
     await analyse();
   } catch (error) {
     show("start-screen");
@@ -131,14 +131,6 @@ async function analyse() {
     $("process-status").textContent = `Photo ${done} of ${total}, about ${Math.ceil(secondsLeft)} s left`;
   });
   showResults();
-}
-
-function keepPhotos(captured) {
-  for (const url of photoUrls) {
-    URL.revokeObjectURL(url);
-  }
-  photos = captured;
-  photoUrls = captured.map((photo) => URL.createObjectURL(photo));
 }
 
 function showResults() {
@@ -190,15 +182,20 @@ function selectFrame(frame) {
   });
   lines.push(`t0 probability: ${t0Scores[frame].toFixed(3)}`);
 
-  $("frame-image").src = photoUrls[frame];
+  // Only the shown photo becomes a Blob; see capturePhotos.
+  if (photoUrl) {
+    URL.revokeObjectURL(photoUrl);
+  }
+  photoUrl = URL.createObjectURL(new Blob([photos[frame]], { type: "image/jpeg" }));
+  $("frame-image").src = photoUrl;
   $("frame-caption").textContent = `Frame ${frame + 1}\n${lines.join("\n")}`;
   $("frame-view").hidden = false;
 }
 
-async function savePhotos() {
+function savePhotos() {
   const files = {};
   for (const [index, photo] of photos.entries()) {
-    files[photoName(index)] = [new Uint8Array(await photo.arrayBuffer()), { level: 0 }];
+    files[photoName(index)] = [photo, { level: 0 }];
   }
   if (result) {
     files["results.csv"] = new TextEncoder().encode(resultsCsv());

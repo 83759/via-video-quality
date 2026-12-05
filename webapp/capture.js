@@ -26,6 +26,8 @@ export function closeCamera(stream) {
 }
 
 // Photos are timed from the start, so a slow photo does not delay the rest.
+// Each photo is kept as JPEG bytes in memory: on some Android phones Chrome
+// cannot read back many large Blobs once it has moved them to disk.
 export async function capturePhotos(video, { count, intervalMs, signal, onPhoto }) {
   const canvas = new OffscreenCanvas(1, 1);
   const context = canvas.getContext("2d");
@@ -37,7 +39,8 @@ export async function capturePhotos(video, { count, intervalMs, signal, onPhoto 
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
     context.drawImage(video, 0, 0);
-    photos.push(await canvas.convertToBlob({ type: "image/jpeg", quality: JPEG_QUALITY }));
+    const jpeg = await canvas.convertToBlob({ type: "image/jpeg", quality: JPEG_QUALITY });
+    photos.push(new Uint8Array(await jpeg.arrayBuffer()));
     onPhoto(index + 1);
   }
   return photos;
