@@ -57,7 +57,10 @@ class ROIMethod(TorchMethod):
     def _batch_loss(self, batch, criterion):
         images, extra, targets = (tensor.to(self.device) for tensor in batch)
         if self.model.training and self.augmentation is not None:
-            images = torch.stack([self.augmentation(image) for image in images])
+            if getattr(self.augmentation, "supports_batch", False):
+                images = self.augmentation(images)
+            else:
+                images = torch.stack([self.augmentation(image) for image in images])
         return {"loss": criterion(self.model(images, extra), targets)}, len(images)
 
     def _extra(self, extra, frames: int) -> torch.Tensor:

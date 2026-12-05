@@ -23,6 +23,8 @@ EXPERIMENTS = {
     "dinov2_tcn_roi_evaluate": "experiments.dinov2_tcn_roi.evaluate",
     "dinov2_best_per_label": "experiments.dinov2_best_per_label.experiment",
     "dinov2_best_per_label_evaluate": "experiments.dinov2_best_per_label.evaluate",
+    "dinov2_final": "experiments.dinov2_final.experiment",
+    "dinov2_final_evaluate": "experiments.dinov2_final.evaluate",
     "laplacian": "experiments.laplacian.experiment",
     "dummy": "experiments.dummy.experiment",
     "cnn_evaluate": "experiments.cnn.evaluate",
@@ -66,6 +68,7 @@ def main() -> None:
             "dinov3_resnet_evaluate",
             "dinov2_tcn_roi_evaluate",
             "dinov2_best_per_label_evaluate",
+            "dinov2_final_evaluate",
             "laplacian",
         ):
             if not args.final_test:
@@ -82,6 +85,8 @@ def main() -> None:
             "dinov2_tcn_roi",
             "dinov2_tcn_roi_evaluate",
             "dinov2_best_per_label_evaluate",
+            "dinov2_final",
+            "dinov2_final_evaluate",
         ):
             raise ValueError("--checkpoint is only used by checkpoint experiments")
         experiment = import_module(EXPERIMENTS[args.experiment])
