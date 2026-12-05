@@ -1,0 +1,27 @@
+{
+  "version": "59304a4e4428",
+  "source_run": "results/3271655/experiments/dinov2_tcn_roi/20261130T224621964493Z",
+  "frames": 120,
+  "image_size": 224,
+  "feature_size": 384,
+  "target_names": [
+    "blurry",
+    "roi",
+    "reflections",
+    "blood",
+    "occlusion"
+  ],
+  "thresholds": [
+    0.31119656562805176,
+    0.6134079098701477,
+    0.09024091809988022,
+    0.568600058555603,
+    0.8283695578575134
+  ],
+  "roi_threshold": 0.7096861600875854,
+  "model_bytes": {
+    "encoder": 43500394,
+    "roi": 43877365,
+    "temporal": 234976
+  }
+}

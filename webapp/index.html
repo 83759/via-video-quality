@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111418">
+  <title>Cervix Video Quality</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <main>
+    <section id="start-screen">
+      <h1>Cervix video quality</h1>
+      <p class="muted">
+        Takes one photo per second for 2 minutes, then checks every photo
+        on this phone. Nothing is uploaded.
+      </p>
+      <button id="start-button" class="primary" disabled>Start recording</button>
+      <p id="model-status" class="muted small"></p>
+      <progress id="model-progress" max="1" value="0" hidden></progress>
+      <button id="retry-button" hidden>Retry loading models</button>
+    </section>
+
+    <section id="record-screen" hidden>
+      <video id="preview" autoplay muted playsinline></video>
+      <div class="bar">
+        <span id="record-count">0 / 120</span>
+        <button id="stop-button">Cancel</button>
+      </div>
+    </section>
+
+    <section id="process-screen" hidden>
+      <h2>Checking photos</h2>
+      <progress id="process-progress" max="1" value="0"></progress>
+      <p id="process-status" class="muted"></p>
+    </section>
+
+    <section id="result-screen" hidden>
+      <h2>Results</h2>
+      <div id="summary"></div>
+      <p class="muted small">Tap a cell to see that photo. Coloured cells are flagged frames.</p>
+      <div id="timeline"></div>
+      <figure id="frame-view" hidden>
+        <img id="frame-image" alt="Selected photo">
+        <figcaption id="frame-caption"></figcaption>
+      </figure>
+      <div class="actions">
+        <button id="save-photos-button">Save photos</button>
+        <button id="save-results-button">Save results (CSV)</button>
+        <button id="new-button" class="primary">New recording</button>
+      </div>
+    </section>
+
+    <p id="error" class="error" hidden></p>
+  </main>
+</body>
+</html>

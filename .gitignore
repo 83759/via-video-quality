@@ -245,3 +245,6 @@ data/
 datasets/
 *.pt
 *.pth
+
+# Exported phone models (regenerate with webapp/export_models.py)
+webapp/models/*.onnx

@@ -22,6 +22,7 @@ and preserve the separation between architectures, experiments, and evaluation.
 | `src/methods/video_tcn/data.py` | Adapt canonical video records to cached feature tensors and padded batches. No annotation loading or split selection. |
 | `src/configuration.py` | Load dataset paths from `config.json`. Model and experiment parameters belong in Python code. |
 | `src/main.py` | Thin CLI dispatcher. Register runnable experiments in `EXPERIMENTS`; keep their implementation in `src/experiments/`. |
+| `webapp/` | Phone web app that records 120 photos at 1 fps and runs an exported `dinov2_tcn_roi` run on the device. `export_models.py` writes the ONNX models to `webapp/models/` and checks them against PyTorch. No training or evaluation. |
 | `scripts/`, `slurm/`, `mise.toml` | Cluster submission, monitoring, downloads, and resource requests. |
 | `tests/` | Automated checks of method behavior, splits, training, and evaluation. |
 | `results/experiments/<name>/<timestamp>/` | Generated checkpoints, settings, split assignments, histories, and evaluation outputs. |
