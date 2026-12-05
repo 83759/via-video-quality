@@ -15,6 +15,7 @@ EXPERIMENTS = {
     "video_tcn_evaluate": "experiments.video_tcn.evaluate",
     "dinov2_tcn": "experiments.dinov2_tcn.experiment",
     "dinov2_tcn_tune": "experiments.dinov2_tcn_tune.experiment",
+    "dinov2_t0_tune": "experiments.dinov2_t0_tune.experiment",
     "dinov2_tcn_evaluate": "experiments.dinov2_tcn.evaluate",
     "dinov3_resnet": "experiments.dinov3_resnet.experiment",
     "dinov3_resnet_evaluate": "experiments.dinov3_resnet.evaluate",

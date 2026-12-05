@@ -21,7 +21,8 @@ from experiments.common import case_ids, check_checkpoint_split
 from methods.video_tcn.features import extract_video_features
 from experiments.video_tcn.loss import VideoLoss
 from methods.video_tcn import ResNet18Encoder, VideoTCNMethod
-from methods.video_tcn.model import TemporalCNN, VideoLogits
+from methods.video_tcn.method import select_t0_positions
+from methods.video_tcn.model import TemporalCNN, VideoLogits, resolve_past_steps
 from testing import evaluate
 from methods.video_tcn.pipeline import VideoPipeline
 from methods.video_tcn.data import VideoFeatures, pad_videos
@@ -312,6 +313,8 @@ class VideoTests(unittest.TestCase):
         for phase in ("train", "validation"):
             self.assertEqual(len(history[f"{phase}_quality_loss"]), 2)
             self.assertEqual(len(history[f"{phase}_t0_loss"]), 2)
+            self.assertEqual(len(history[f"{phase}_t0_mae"]), 2)
+            self.assertEqual(len(history[f"{phase}_t0_bias"]), 2)
             np.testing.assert_allclose(
                 history[f"{phase}_loss"],
                 np.array(history[f"{phase}_quality_loss"])
@@ -500,6 +503,216 @@ class VideoTests(unittest.TestCase):
             )
         np.testing.assert_array_equal(result.predictions, reloaded.predictions)
         self.assertEqual(result.t0_metrics, reloaded.t0_metrics)
+
+    def test_resolve_past_steps_validates_kernel_and_offset(self):
+        self.assertEqual(resolve_past_steps(3), 1)
+        self.assertEqual(resolve_past_steps(5), 2)
+        self.assertEqual(resolve_past_steps(5, 3), 3)
+        self.assertEqual(resolve_past_steps(5, 4), 4)
+        for bad_args in ((4, None), (0, None), (5, -1), (5, 5)):
+            with self.subTest(bad_args=bad_args), self.assertRaises(ValueError):
+                resolve_past_steps(*bad_args)
+
+    def test_past_shifted_kernel_controls_future_lookahead_and_padding(self):
+        sequence = torch.randn(1, 7, 16)
+        mask = torch.ones(1, 7, dtype=torch.bool)
+        for past_steps in (2, 3, 4):
+            model = TemporalCNN(
+                feature_size=16,
+                width=8,
+                dilations=(1,),
+                dropout=0,
+                num_labels=5,
+                kernel_size=5,
+                past_steps=past_steps,
+            ).eval()
+            padded = torch.cat([sequence, torch.zeros(1, 5, 16)], dim=1)
+            padded_mask = torch.arange(12).unsqueeze(0) < 7
+            torch.testing.assert_close(
+                model(padded, padded_mask).quality[:, :7],
+                model(sequence, mask).quality,
+            )
+
+        # With single block k=5, past=3, future reach is 1 frame: changing t+2 does not change t.
+        shifted = TemporalCNN(
+            feature_size=16,
+            width=8,
+            dilations=(1,),
+            dropout=0,
+            num_labels=5,
+            kernel_size=5,
+            past_steps=3,
+        ).eval()
+        base = shifted(sequence, mask)
+        future_perturbed = sequence.clone()
+        future_perturbed[:, 4:, :] += 5.0
+        perturbed = shifted(future_perturbed, mask)
+        torch.testing.assert_close(perturbed.quality[:, :3], base.quality[:, :3])
+        self.assertFalse(torch.allclose(perturbed.quality[:, 3], base.quality[:, 3]))
+
+    def test_temporal_checkpoint_loads_legacy_and_custom_kernel(self):
+        method = VideoTCNMethod(
+            width=8,
+            dilations=(1, 2),
+            dropout=0.1,
+            threshold=0.5,
+            device=torch.device("cpu"),
+            kernel_size=5,
+            past_steps=3,
+        )
+        checkpoint_path = self.root / "custom_kernel.pt"
+        method.save(checkpoint_path)
+        reloaded = VideoTCNMethod.from_checkpoint(
+            checkpoint_path, device=torch.device("cpu")
+        )
+        self.assertEqual(reloaded.architecture["kernel_size"], 5)
+        self.assertEqual(reloaded.architecture["past_steps"], 3)
+
+        legacy_method = VideoTCNMethod(
+            width=8,
+            dilations=(1, 2),
+            dropout=0.1,
+            threshold=0.5,
+            device=torch.device("cpu"),
+        )
+        legacy_path = self.root / "legacy_kernel.pt"
+        legacy_method.save(legacy_path)
+        legacy_payload = torch.load(legacy_path, map_location="cpu")
+        legacy_payload["architecture"].pop("kernel_size")
+        legacy_payload["architecture"].pop("past_steps")
+        torch.save(legacy_payload, legacy_path)
+        restored_legacy = VideoTCNMethod.from_checkpoint(
+            legacy_path, device=torch.device("cpu")
+        )
+        self.assertEqual(restored_legacy.architecture["kernel_size"], 3)
+        self.assertEqual(restored_legacy.architecture["past_steps"], 1)
+        self.assertEqual(restored_legacy.architecture["padding_mode"], "zeros")
+        self.assertFalse(restored_legacy.architecture["use_temporal_diff"])
+
+    def test_replicate_padding_and_temporal_diff_preserve_mask_and_shift_equivariance(self):
+        model = TemporalCNN(
+            feature_size=8,
+            width=4,
+            dilations=(1, 2),
+            dropout=0,
+            num_labels=5,
+            kernel_size=5,
+            past_steps=2,
+            padding_mode="replicate",
+            use_temporal_diff=True,
+        ).eval()
+        sequence = torch.randn(1, 6, 8)
+        mask = torch.ones(1, 6, dtype=torch.bool)
+        padded = torch.cat([sequence, torch.zeros(1, 5, 8)], dim=1)
+        padded_mask = torch.arange(11).unsqueeze(0) < 6
+        out_short = model(sequence, mask)
+        out_padded = model(padded, padded_mask)
+        torch.testing.assert_close(out_padded.quality[:, :6], out_short.quality)
+        torch.testing.assert_close(out_padded.t0[:, :6], out_short.t0)
+
+        # Shift equivariance: prepending steady pre-start copies of frame 0 shifts single-block t0 outputs identically.
+        local_model = TemporalCNN(
+            feature_size=8,
+            width=4,
+            dilations=(1,),
+            dropout=0,
+            num_labels=5,
+            kernel_size=5,
+            past_steps=2,
+            padding_mode="replicate",
+            use_temporal_diff=True,
+        ).eval()
+        shift = 12
+        shifted = torch.cat([sequence[:, :1, :].expand(1, shift, -1), sequence], dim=1)
+        shifted_mask = torch.ones(1, 6 + shift, dtype=torch.bool)
+        torch.testing.assert_close(
+            local_model(shifted, shifted_mask).t0[:, shift:],
+            local_model(sequence, mask).t0,
+        )
+
+        with self.assertRaises(ValueError):
+            TemporalCNN(
+                feature_size=8,
+                width=4,
+                dilations=(1,),
+                dropout=0,
+                num_labels=5,
+                padding_mode="invalid",
+            )
+
+    def test_distance_aware_t0_loss_and_expected_decoding(self):
+        criterion = VideoLoss(
+            positive_weights=torch.ones(5),
+            t0_weight=1.0,
+            quality_weight=0.0,
+            t0_l1_weight=0.5,
+            t0_gaussian_sigma=1.0,
+        )
+        targets = torch.zeros(1, 6, 5)
+        mask = torch.ones(1, 6, dtype=torch.bool)
+        t0 = torch.tensor([1])
+        quality = torch.zeros(1, 6, 5, requires_grad=True)
+        near_logits = torch.tensor([[-5.0, -5.0, 5.0, -5.0, -5.0, -5.0]], requires_grad=True)
+        far_logits = torch.tensor([[-5.0, -5.0, -5.0, -5.0, -5.0, 5.0]], requires_grad=True)
+        near_loss = criterion(VideoLogits(quality, near_logits), targets, t0, mask)
+        far_loss = criterion(VideoLogits(quality, far_logits), targets, t0, mask)
+        self.assertLess(near_loss.item(), far_loss.item())
+
+        # Missing-t0 batch with quality_weight=0 still supports backward cleanly.
+        unlabelled = criterion(VideoLogits(quality, near_logits), targets, torch.tensor([-1]), mask)
+        unlabelled.backward()
+
+        probs = torch.tensor([[0.40, 0.05, 0.10, 0.45]])
+        self.assertEqual(select_t0_positions(probs, mode="argmax").item(), 3)
+        self.assertEqual(select_t0_positions(probs, mode="expected").item(), 2)
+        early_spike = torch.tensor([[0.45, 0.05, 0.25, 0.25]])
+        self.assertEqual(select_t0_positions(early_spike, mode="argmax").item(), 0)
+        self.assertEqual(select_t0_positions(early_spike, mode="expected").item(), 1)
+
+    def test_method_roundtrip_with_replicate_diff_and_expected_prediction(self):
+        method = VideoTCNMethod(
+            width=8,
+            dilations=(1, 2),
+            dropout=0.1,
+            threshold=0.5,
+            device=torch.device("cpu"),
+            kernel_size=5,
+            past_steps=2,
+            padding_mode="replicate",
+            use_temporal_diff=True,
+            t0_prediction="expected",
+        )
+        path = self.root / "advanced.pt"
+        method.save(path)
+        reloaded = VideoTCNMethod.from_checkpoint(path, device=torch.device("cpu"))
+        self.assertEqual(reloaded.architecture["padding_mode"], "replicate")
+        self.assertTrue(reloaded.architecture["use_temporal_diff"])
+        self.assertEqual(reloaded.t0_prediction, "expected")
+
+    def test_shift_training_batch_shifts_only_annotated_videos(self):
+        from experiments.dinov2_t0_tune.experiment import shift_training_batch
+
+        torch.manual_seed(0)
+        videos = [
+            {
+                "case_id": "a",
+                "features": torch.randn(4, 8),
+                "target": torch.zeros(4, 5),
+                "frame_index": torch.arange(1, 5),
+                "t0": 1,
+            },
+            {
+                "case_id": "b",
+                "features": torch.randn(4, 8),
+                "target": torch.zeros(4, 5),
+                "frame_index": torch.arange(1, 5),
+                "t0": -1,
+            },
+        ]
+        batch = shift_training_batch(videos, shift_max=10)
+        self.assertGreaterEqual(batch["t0"][0].item(), 1)
+        self.assertEqual(batch["t0"][1].item(), -1)
+        self.assertEqual(batch["mask"][1].sum().item(), 4)
 
 
 if __name__ == "__main__":

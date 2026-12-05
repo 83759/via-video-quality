@@ -23,6 +23,9 @@ def preprocess_rgb(image: Image.Image, *, image_size) -> torch.Tensor:
 
 
 class TorchMethod:
+    # Dilated 1D convolutions can hit PyTorch cuDNN v8 engine-lookup failures.
+    use_cudnn: bool = True
+
     def __init__(
         self,
         model: nn.Module,
@@ -62,7 +65,8 @@ class TorchMethod:
     @torch.inference_mode()
     def predict(self, images: torch.Tensor) -> Predictions:
         self.model.eval()
-        logits = self.model(images.to(self.device))
+        with torch.backends.cudnn.flags(enabled=self.use_cudnn):
+            logits = self.model(images.to(self.device))
         scores = torch.sigmoid(logits).cpu().numpy()
         return Predictions(scores, (scores >= self.threshold).astype(np.int64))
 
@@ -70,41 +74,54 @@ class TorchMethod:
         training = optimizer is not None
         self.model.train(training)
         totals = {}
-        total_samples = 0
+        counts = {}
 
-        with torch.set_grad_enabled(training), tqdm(
-            loader,
-            desc="Training" if training else "Validation",
-            unit="batch",
-            file=sys.stdout,
-            mininterval=0.5,
-            miniters=1,
-            ncols=100,
-            disable=False,
-        ) as progress:
+        with (
+            torch.backends.cudnn.flags(enabled=self.use_cudnn),
+            torch.set_grad_enabled(training),
+            tqdm(
+                loader,
+                desc="Training" if training else "Validation",
+                unit="batch",
+                file=sys.stdout,
+                mininterval=0.5,
+                miniters=1,
+                ncols=100,
+                disable=False,
+            ) as progress,
+        ):
             for batch in progress:
                 if training:
                     optimizer.zero_grad()
 
-                losses, batch_size = self._batch_loss(batch, criterion)
+                metrics, metric_counts = self._epoch_step(batch, criterion)
                 if training:
-                    losses["loss"].backward()
+                    metrics["loss"].backward()
                     optimizer.step()
 
-                for name, loss in losses.items():
-                    totals[name] = totals.get(name, 0.0) + loss.item() * batch_size
-                total_samples += batch_size
+                for name, value in metrics.items():
+                    weight = metric_counts[name]
+                    if weight <= 0:
+                        continue
+                    scalar = value.item() if torch.is_tensor(value) else float(value)
+                    totals[name] = totals.get(name, 0.0) + scalar * weight
+                    counts[name] = counts.get(name, 0) + weight
                 progress.set_postfix(
                     {
-                        name: f"{total / total_samples:.4f}"
-                        for name, total in totals.items()
+                        name: f"{totals[name] / counts[name]:.4f}"
+                        for name in totals
                     },
                     refresh=False,
                 )
 
-        if total_samples == 0:
+        if not counts:
             raise ValueError("Training and validation loaders must not be empty")
-        return {name: total / total_samples for name, total in totals.items()}
+        return {name: totals[name] / counts[name] for name in totals}
+
+    def _epoch_step(self, batch, criterion) -> tuple[dict, dict[str, int]]:
+        """Return scalar metrics/losses and their averaging sample counts."""
+        losses, batch_size = self._batch_loss(batch, criterion)
+        return losses, {name: batch_size for name in losses}
 
     def _batch_loss(self, batch, criterion):
         """Return the optimization loss and optional scalar diagnostics with batch size."""

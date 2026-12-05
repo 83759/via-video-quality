@@ -30,7 +30,15 @@ def split_development_videos(dataset, *, train_ratio: float, seed: int):
     return train_set, validation_set
 
 
-def build_loss(train_set, *, class_weight_power: float, t0_weight: float) -> VideoLoss:
+def build_loss(
+    train_set,
+    *,
+    class_weight_power: float,
+    t0_weight: float,
+    quality_weight: float = 1.0,
+    t0_l1_weight: float = 0.0,
+    t0_gaussian_sigma: float = 0.0,
+) -> VideoLoss:
     train_targets = torch.cat([video["target"] for video in train_set])
     positive_counts = train_targets.sum(dim=0)
     negative_counts = len(train_targets) - positive_counts
@@ -38,4 +46,10 @@ def build_loss(train_set, *, class_weight_power: float, t0_weight: float) -> Vid
         negative_counts.clamp(min=1) / positive_counts.clamp(min=1)
     ).pow(class_weight_power)
 
-    return VideoLoss(positive_weights=positive_weights, t0_weight=t0_weight)
+    return VideoLoss(
+        positive_weights=positive_weights,
+        t0_weight=t0_weight,
+        quality_weight=quality_weight,
+        t0_l1_weight=t0_l1_weight,
+        t0_gaussian_sigma=t0_gaussian_sigma,
+    )

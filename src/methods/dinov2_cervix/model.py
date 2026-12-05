@@ -8,6 +8,7 @@ concerns whether and where the cervix is in view.
 """
 
 from pathlib import Path
+from typing import Optional
 
 import torch
 from PIL import Image
@@ -153,6 +154,10 @@ class CervixTemporalCNN(nn.Module):
         dilations: tuple[int, ...],
         dropout: float,
         num_labels: int,
+        kernel_size: int = 3,
+        past_steps: Optional[int] = None,
+        padding_mode: str = "zeros",
+        use_temporal_diff: bool = False,
     ):
         super().__init__()
         if feature_size != FEATURE_SIZE:
@@ -163,6 +168,10 @@ class CervixTemporalCNN(nn.Module):
             dilations=dilations,
             dropout=dropout,
             num_labels=num_labels - 1,
+            kernel_size=kernel_size,
+            past_steps=past_steps,
+            padding_mode=padding_mode,
+            use_temporal_diff=use_temporal_diff,
         )
         self.roi_head = nn.Sequential(
             nn.Linear(DINOV2_FEATURE_SIZE + len(MASK_STATISTICS), 128),

@@ -87,10 +87,12 @@ def _validate_t0(dataset, predictions: DatasetPredictions):
         raise ValueError("t0 scores must be finite and aligned with frame predictions")
 
     source, videos = video_records(dataset)
-    if set(predictions.t0) != {video.case_id for video in videos}:
+    expected_cases = {video.case_id for video in videos}
+    if set(predictions.t0) != expected_cases:
         raise ValueError(
             "t0 predictions must identify every dataset video exactly once"
         )
+    _validate_t0_presence(predictions, expected_cases)
     identifiers = set(predictions.identifiers)
     targets = {}
     for video in videos:
@@ -103,6 +105,26 @@ def _validate_t0(dataset, predictions: DatasetPredictions):
             else None
         )
     return targets
+
+
+def _validate_t0_presence(
+    predictions: DatasetPredictions, expected_cases: set[str]
+) -> None:
+    has_decisions = predictions.t0_present is not None
+    has_scores = predictions.t0_present_scores is not None
+    if not has_decisions and not has_scores:
+        return
+    if has_decisions != has_scores:
+        raise ValueError("t0_present and t0_present_scores must be provided together")
+    if set(predictions.t0_present) != expected_cases or (
+        set(predictions.t0_present_scores) != expected_cases
+    ):
+        raise ValueError(
+            "t0 presence predictions must identify every dataset video exactly once"
+        )
+    scores = np.array(list(predictions.t0_present_scores.values()), dtype=np.float64)
+    if not np.isfinite(scores).all() or np.any((scores < 0.0) | (scores > 1.0)):
+        raise ValueError("t0_present_scores must be finite probabilities in [0, 1]")
 
 
 def save_evaluation(

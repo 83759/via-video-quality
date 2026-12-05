@@ -72,7 +72,12 @@ class TestingPipelineTests(unittest.TestCase):
         self.predictions.t0_scores = np.array([0.9, 0.1])
         result = self.evaluate()
         self.assertEqual(result.t0_metrics["mae_frames"], 1)
-        self.assertTrue((self.output / "t0_predictions.csv").is_file())
+        self.assertEqual(result.t0_metrics["mean_signed_error_frames"], -1)
+        self.assertEqual(result.t0_metrics["early_rate"], 1.0)
+        self.assertEqual(result.t0_metrics["late_rate"], 0.0)
+        predictions_csv = (self.output / "t0_predictions.csv").read_text(encoding="utf-8")
+        self.assertIn("signed_error_frames", predictions_csv)
+        self.assertIn("-1", predictions_csv)
         self.assertTrue((self.output / "t0_scores.csv").is_file())
 
     def test_missing_duplicate_or_outside_frames_are_rejected(self):

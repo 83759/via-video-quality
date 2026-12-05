@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import torch
 from torch.utils.data import DataLoader, Subset
 from tqdm import tqdm
 
@@ -12,6 +13,7 @@ from methods.base import DatasetPredictions
 from methods.frame_pipeline import FrameInputs
 from methods.video_tcn.data import VideoFeatures, pad_videos
 from methods.video_tcn.features import extract_video_features
+from methods.video_tcn.method import select_t0_positions
 
 
 class VideoPipeline:
@@ -70,7 +72,14 @@ class VideoPipeline:
             labels.append(prediction.labels)
             identifiers.extend((video["case_id"], frame) for frame in frames)
             t0_scores.append(prediction.t0_scores)
-            t0[video["case_id"]] = frames[int(prediction.t0_scores.argmax())]
+            t0_mode = getattr(self.method, "t0_prediction", "argmax")
+            predicted_pos = int(
+                select_t0_positions(
+                    torch.from_numpy(prediction.t0_scores).unsqueeze(0),
+                    mode=t0_mode,
+                ).item()
+            )
+            t0[video["case_id"]] = frames[predicted_pos]
 
         return DatasetPredictions(
             scores=np.concatenate(scores),

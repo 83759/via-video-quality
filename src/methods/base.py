@@ -29,6 +29,8 @@ class DatasetPredictions(Predictions):
     identifiers: list[tuple[str, int]]
     t0: dict[str, int] = field(default_factory=dict)
     t0_scores: Optional[np.ndarray] = None
+    t0_present: Optional[dict[str, bool]] = None
+    t0_present_scores: Optional[dict[str, float]] = None
 
 
 class Method(Protocol):

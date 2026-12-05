@@ -31,6 +31,8 @@ FEATURE_BATCH_SIZE = 32
 MAX_DATA_WORKERS = 4
 HIDDEN_WIDTH = 64
 DILATIONS = (1, 2, 4, 8, 16, 32, 64)
+KERNEL_SIZE = 3
+PAST_STEPS = 1
 DROPOUT = 0.3
 LEARNING_RATE = 1e-3
 WEIGHT_DECAY = 1e-4
@@ -58,6 +60,8 @@ def run(dataset_config: dict, *, final_test: bool = False):
         dropout=DROPOUT,
         threshold=INITIAL_THRESHOLD,
         device=device,
+        kernel_size=KERNEL_SIZE,
+        past_steps=PAST_STEPS,
     )
     pipeline = VideoPipeline(
         method,

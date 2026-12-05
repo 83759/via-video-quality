@@ -36,20 +36,22 @@ class Candidate:
     dropout: float
     learning_rate: float
     weight_decay: float
+    kernel_size: int = 3
+    past_steps: int = 1
 
 
-# Search space spanning model capacity (width 64 to 256), regularization
-# (dropout 0.3 to 0.5, weight decay 1e-4 to 1e-2), and optimization rate.
+# Evaluate kernel size (3 -> 5 -> 7) and asymmetric past-shifted padding
+# around the baseline Trial 06 settings (width=64, dropout=0.3, lr=1e-3, wd=1e-4).
 # Loss weights remain fixed across trials so validation losses compare fairly.
 CANDIDATES = (
-    Candidate(width=128, dropout=0.3, learning_rate=1e-3, weight_decay=1e-4),
-    Candidate(width=128, dropout=0.5, learning_rate=1e-3, weight_decay=1e-3),
-    Candidate(width=128, dropout=0.5, learning_rate=5e-4, weight_decay=1e-3),
-    Candidate(width=256, dropout=0.3, learning_rate=1e-3, weight_decay=1e-4),
-    Candidate(width=256, dropout=0.5, learning_rate=5e-4, weight_decay=1e-3),
-    Candidate(width=64, dropout=0.3, learning_rate=1e-3, weight_decay=1e-4),
-    Candidate(width=64, dropout=0.5, learning_rate=5e-4, weight_decay=1e-3),
-    Candidate(width=128, dropout=0.5, learning_rate=3e-4, weight_decay=1e-2),
+    Candidate(width=64, dropout=0.3, learning_rate=1e-3, weight_decay=1e-4, kernel_size=3, past_steps=1),
+    Candidate(width=64, dropout=0.3, learning_rate=1e-3, weight_decay=1e-4, kernel_size=5, past_steps=2),
+    Candidate(width=64, dropout=0.3, learning_rate=1e-3, weight_decay=1e-4, kernel_size=5, past_steps=3),
+    Candidate(width=64, dropout=0.3, learning_rate=1e-3, weight_decay=1e-4, kernel_size=5, past_steps=4),
+    Candidate(width=64, dropout=0.5, learning_rate=5e-4, weight_decay=1e-3, kernel_size=5, past_steps=3),
+    Candidate(width=128, dropout=0.5, learning_rate=5e-4, weight_decay=1e-3, kernel_size=5, past_steps=3),
+    Candidate(width=64, dropout=0.3, learning_rate=1e-3, weight_decay=1e-4, kernel_size=7, past_steps=5),
+    Candidate(width=64, dropout=0.5, learning_rate=5e-4, weight_decay=1e-3, kernel_size=7, past_steps=5),
 )
 MAX_EPOCHS = 25
 EARLY_STOPPING_PATIENCE = 5
@@ -155,6 +157,8 @@ def _make_method(candidate: Candidate, device: torch.device) -> DINOv2TCNMethod:
         dropout=candidate.dropout,
         threshold=INITIAL_THRESHOLD,
         device=device,
+        kernel_size=candidate.kernel_size,
+        past_steps=candidate.past_steps,
     )
 
 
@@ -213,6 +217,11 @@ def _run_trial(
             np.nanmean([row["average_precision"] for row in validation.metrics])
         ),
         "validation_t0_mae_frames": validation.t0_metrics["mae_frames"],
+        "validation_t0_signed_error_frames": validation.t0_metrics[
+            "mean_signed_error_frames"
+        ],
+        "validation_t0_exact_accuracy": validation.t0_metrics["exact_accuracy"],
+        "validation_t0_within_5_frames": validation.t0_metrics["within_5_frames"],
     }
 
 
