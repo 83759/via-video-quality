@@ -1,0 +1,56 @@
+\documentclass[10pt,conference,compsocconf]{IEEEtran}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usepackage[hidelinks]{hyperref}
+\definecolor{paperblue}{HTML}{254E68}
+\definecolor{paperorange}{HTML}{B95726}
+
+\newcommand{\pending}{\textit{pending}}
+
+% Allow the three overview floats to share a page in the short skeleton.
+\setcounter{dbltopnumber}{3}
+\renewcommand{\dbltopfraction}{0.9}
+\begin{document}
+\title{Frame Quality and Acetic-Acid Timing in Smartphone VIA Videos}
+\author{
+  Houssameddine Abous, Amir Bouchaoui, Habib Aissa\\
+  EPFL, CS-433 Machine Learning, Fall 2026
+}
+\maketitle
+
+\begin{abstract}
+\input{sections/abstract}
+\end{abstract}
+
+\input{sections/introduction}
+\input{sections/dataset}
+\input{sections/methods}
+\input{sections/protocol}
+\input{sections/results}
+\input{sections/error_analysis}
+\input{sections/timing_deployment}
+\input{sections/limitations}
+\input{sections/conclusion}
+\label{main-text-end}
+
+% The main report must end within four pages. Extra material begins here.
+\clearpage
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+\section*{Ethical risks}
+\input{sections/ethics}
+\appendices
+\section{AI and LLM usage}
+\input{sections/ai_disclosure}
+% Internal evidence_appendix.tex and Markdown ledgers are intentionally not
+% compiled into the submission. Keep them in the repository for verification.
+\end{document}

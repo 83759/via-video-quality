@@ -1,0 +1,13 @@
+\section{Timing and practical inference}
+The temporal pipeline predicts $t_0$ locations and the final event branch adds
+presence. Raw $t_0=0$ is rejected by the current loader; blank/``not visible''
+labels are localization-missing but become negative presence targets. These
+semantics need confirmation before timing claims.
+% TODO(Habib): Confirm t0 units, zero/missing handling, loss masking and visible-event counts.
+% TODO(Habib): Add verified MAE, tolerance accuracy and presence metrics.
+
+The browser prototype uses the earlier two-branch model, not a verified deployment
+of the newest pipeline. No clinical overall-usability score is established.
+% TODO(Amir): Identify the deployed model, runtime backend, device and numerical parity.
+% TODO(Amir): Add measured cold/warm latency and memory; no inferred phone benchmarks.
+% TODO(Amir): Enable the optional benchmark figure only after aggregate measurements exist.

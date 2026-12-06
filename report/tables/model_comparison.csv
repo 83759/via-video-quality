@@ -1,0 +1,7 @@
+experiment,model,split,macro_f1,roi,blurry,reflections,blood,occlusion,t0_mae,status,evidence,frames,videos,seed,threshold_policy,split_hash,checkpoint_hash,source_commit
+cnn,Standard CNN,development_fitted validation,0.49775604978759713,0.6187050359712231,0.40349175557710965,0.43211246762856076,0.7,0.3344709897610922,NA,verified,results/3263288/recovered/20261122T193637045524Z/validation/metrics_summary.csv,6120,51,42,per_label_validation_f1,ffc3a12cb5bc59924a05b3921f06a05b74ed920a09681f7112533d2172cb2591,014436c580622be83435766e64e36e95901dfcbe3c0312fd4aab3fc0d6558001,UNRECORDED
+branched_cnn,Branched CNN,TODO,TODO,TODO,TODO,TODO,TODO,TODO,NA,pending,TODO,TODO,TODO,TODO,TODO,TODO,TODO,TODO
+video_tcn,ResNet18 + TCN,TODO,TODO,TODO,TODO,TODO,TODO,TODO,TODO,pending,TODO,TODO,TODO,TODO,TODO,TODO,TODO,TODO
+dinov2_tcn,DINOv2 + TCN,TODO,TODO,TODO,TODO,TODO,TODO,TODO,TODO,pending,TODO,TODO,TODO,TODO,TODO,TODO,TODO,TODO
+dinov2_tcn_roi,Two-Branch DINOv2,TODO,TODO,TODO,TODO,TODO,TODO,TODO,TODO,pending,TODO,TODO,TODO,TODO,TODO,TODO,TODO,TODO
+dinov2_final,Unified DINOv2,TODO,TODO,TODO,TODO,TODO,TODO,TODO,TODO,pending,TODO,TODO,TODO,TODO,TODO,TODO,TODO,TODO

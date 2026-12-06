@@ -1,0 +1,43 @@
+% Editable source overview, checked against dinov2_final at 81bc52b.
+% Dashed candidate is conditional on external segmentation weights.
+\begin{tikzpicture}[
+  x=1cm, y=1cm,
+  font=\sffamily\small,
+  box/.style={draw=paperblue, rounded corners=2pt, align=center,
+              inner sep=5pt, minimum height=0.85cm, fill=paperblue!5},
+  link/.style={-{Latex[length=2mm]}, draw=paperblue, line width=0.7pt},
+  optional/.style={link, dashed},
+]
+\node[box, text width=1.25cm] (frames) at (0.8,0) {Video\\frames};
+\node[box, text width=2.4cm] (dino) at (3.2,0.9)
+  {Frozen DINOv2\\384-D features};
+\node[box, draw=paperorange, fill=paperorange!6, text width=2.4cm] (roi) at (3.2,-1.35)
+  {ROI DINOv2\\4 blocks train};
+\node[box, text width=3cm] (quality) at (6.8,1.1)
+  {Quality TCN\\4 eligible labels};
+\node[box, text width=3cm] (timing) at (6.8,-0.25)
+  {Two timing TCNs\\location / presence};
+\node[box, draw=paperorange, fill=paperorange!6, text width=3cm] (roihead) at (6.8,-1.6)
+  {ROI classifier\\mask stats optional};
+\node[box, dashed, text width=3.2cm] (cervix) at (6.8,2.5)
+  {Optional cervix\\U-Net + DINOv2\\TCN / ROI heads};
+\node[box, text width=3cm, minimum height=1.8cm] (select) at (10.85,0.45)
+  {Validation choice\\labels F1; $t_0$ MAE\\presence: event};
+\node[box, text width=3.25cm] (labels) at (15.05,1.0)
+  {Frame scores\\+ binary labels};
+\node[box, text width=3.25cm] (event) at (15.05,-0.55)
+  {Video $t_0$ location\\+ event presence};
+
+\draw[link] (frames.east) -- ++(0.3,0) |- (dino.west);
+\draw[link, draw=paperorange] (frames.east) -- ++(0.3,0) |- (roi.west);
+\draw[link] (dino.east) -- ++(0.35,0) |- (quality.west);
+\draw[link] (dino.east) -- ++(0.35,0) |- (timing.west);
+\draw[link, draw=paperorange] (roi.east) -- (roihead.west);
+\draw[optional] (frames.north) |- (cervix.west);
+\draw[optional] (cervix.east) -| (select.north);
+\draw[link] (quality.east) -- ++(0.35,0) |- ([yshift=0.45cm]select.west);
+\draw[link] (timing.east) -- ([yshift=-0.15cm]select.west);
+\draw[link, draw=paperorange] (roihead.east) -- ++(0.35,0) |- ([yshift=-0.6cm]select.west);
+\draw[link] ([yshift=0.35cm]select.east) -- (labels.west);
+\draw[link] ([yshift=-0.4cm]select.east) -- (event.west);
+\end{tikzpicture}

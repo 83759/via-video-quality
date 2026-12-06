@@ -1,0 +1,59 @@
+{
+  "source": "Sum of disjoint train/validation/test aggregate annotation-audit counts; no raw annotations read",
+  "sources": [
+    {
+      "path": "results/audits/izar/via-quality-audit-20261129T232704Z-919/train/roi_prevalence.csv",
+      "sha256": "aac9d09bba368605d3ba0276208cfc3a6a362623d93e78e8f188e88431b0f260"
+    },
+    {
+      "path": "results/audits/izar/via-quality-audit-20261129T232704Z-919/validation/roi_prevalence.csv",
+      "sha256": "3af6675d1cbc6b796eab7737b8928c00fa9ccfd370eb47a0c0a4b4bd806b1b21"
+    },
+    {
+      "path": "results/audits/izar/via-quality-audit-20261129T232704Z-919/test/roi_prevalence.csv",
+      "sha256": "e2e0f040733d52c3cd5156ab8eeb6bac24f009bd1ccd315c5d32d20eba512519"
+    }
+  ],
+  "prevalence": [
+    {
+      "label": "blurry",
+      "frames": 35991,
+      "positives": 4354,
+      "prevalence": 0.12097468811647356
+    },
+    {
+      "label": "roi",
+      "frames": 35991,
+      "positives": 858,
+      "prevalence": 0.02383929315662249
+    },
+    {
+      "label": "reflections",
+      "frames": 35991,
+      "positives": 6032,
+      "prevalence": 0.16759745491928538
+    },
+    {
+      "label": "blood",
+      "frames": 35991,
+      "positives": 3910,
+      "prevalence": 0.1086382706787808
+    },
+    {
+      "label": "occlusion",
+      "frames": 35991,
+      "positives": 1398,
+      "prevalence": 0.038843044094356925
+    }
+  ],
+  "roi_concentration": {
+    "videos": 300,
+    "annotated_frames": 35991,
+    "above_threshold_videos": 7,
+    "above_threshold_roi_positives": 611,
+    "all_roi_positives": 858,
+    "roi_positive_share": 0.7121212121212122,
+    "video_fraction_threshold": 0.25,
+    "rule": "strictly greater than; denominator valid annotated frames"
+  }
+}

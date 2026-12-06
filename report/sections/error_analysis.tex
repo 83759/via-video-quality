@@ -1,0 +1,21 @@
+\section{ROI error analysis}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/roi_generalization.pdf}
+\caption{ROI audit on 300 videos and 35,991 annotated frames.
+(a) Seven videos exceed a strict 25\% ROI-positive annotated-frame fraction;
+they contain 611/858 ROI positives (71.2\%). This is sensitivity analysis, not
+applied filtering. (b) Two distinct all-positive videos, 120 frames each: the
+same CNN detects 120/120 validation versus 2/120 test positives at threshold
+0.357800. Boxes show quartiles, medians and observed ranges. Selected-video test
+inspection is descriptive and does not justify recalibration.}
+\label{fig:roi-generalization}
+\end{figure*}
+
+The strict rule identifies seven videos containing 611/858 ROI positives
+(71.2\%); no membership change was applied. The fixed-checkpoint CNN contrast
+is descriptive: it neither proves annotation error nor isolates a cause.
+Both selected videos are all-positive, so within-video ROC-AUC is undefined.
+% TODO(Houssam): Interpret error concentration and score distributions cautiously.
+% TODO(Habib): Add matched ROI-branch error analysis when predictions are available.

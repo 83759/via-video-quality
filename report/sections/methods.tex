@@ -1,0 +1,27 @@
+\section{DINOv2-based approaches}
+
+\begin{figure*}[t]
+\centering
+\input{figures/final_architecture}
+\caption{Fresh \texttt{dinov2\_final} execution path. Dashed: optional cervix
+candidate, requiring external weights; its mask statistics also augment ROI.
+Selection copies scores and saved decisions without averaging sources. Presence comes
+from the event head and does not gate localization. No overall clinical
+usability score is implemented; reused sequential stages are not depicted.}
+\label{fig:architecture}
+\end{figure*}
+
+\subsection{Features and temporal context}
+Frozen DINOv2 ViT-S/14 features~\cite{oquab2023} feed temporal convolutions
+inspired by sequence modeling~\cite{bai2018}. ResNet18~\cite{he2015} and frame
+CNNs provide comparison recipes.
+% TODO(Habib): Confirm preprocessing, dimensions, temporal settings and selected checkpoint.
+
+\subsection{ROI adaptation and final routing}
+The dedicated ROI branch preserves whole frames and partially finetunes DINOv2.
+Optional U-Net features~\cite{ronneberger2015} supplement, rather than replace,
+ROI annotations. The selector copies eligible sources' scores/decisions; the
+ROI source internally averages original/mirrored predictions. Event presence
+is separate from localization and does not gate the returned location.
+% TODO(Habib): Describe the actual selected branches, augmentation and segmentation configuration.
+% TODO(Habib): Update the editable diagram against the final run's selection.json.

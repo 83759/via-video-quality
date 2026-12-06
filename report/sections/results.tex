@@ -1,0 +1,32 @@
+\section{Results and controlled comparisons}
+
+\begin{table*}[t]
+\centering
+\caption{Development/fitted validation comparison: per-defect F1 and $t_0$ MAE
+(frames). Only the CNN is verified here (6,120 frames, 51 videos).
+\pending{}: missing verified evidence; --: not applicable. Pending rows are not a ranking.}
+\label{tab:models}
+\small
+\input{tables/model_comparison}
+\end{table*}
+
+The CNN reference has fitted-validation macro-F1 0.498. The team-reported final
+macro-F1 0.531 is awaiting experiment-artifact verification and is excluded from
+verified table cells. Pending entries are evidence requests, not measured rankings.
+% TODO(Habib): Register the run, checkpoint, split, thresholds and per-label metrics for every model.
+% TODO(Houssam): Recompute all macro values and check population consistency.
+
+\begin{table}[!h]
+\centering
+\caption{Controlled validation contrasts awaiting artifacts. Fix split, seed,
+budget and threshold policy. Standard/rich both augment; kernel comparisons
+must keep the timing task and loss fixed.}
+\label{tab:ablations}
+\small
+\input{tables/ablations}
+\end{table}
+
+Each ablation must isolate its intended change on matched data and evaluation
+settings. Standard/rich both augment; their contrast is not augmentation versus none.
+% TODO(Habib): Fill matched control/variant results and explain the observed effect.
+% TODO(Houssam): Add uncertainty and distinguish exploratory from confirmatory comparisons.

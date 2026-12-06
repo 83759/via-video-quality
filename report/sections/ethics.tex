@@ -1,0 +1,32 @@
+Patients and clinicians could be harmed if an incorrectly reassuring quality
+assessment causes a poorly visualized examination to be accepted, or if an
+overly restrictive assessment excludes diagnostically important frames. Our
+system predicts recording defects, not cancer, and absence of the five
+predicted defects is not evidence of diagnostic adequacy. The observed ROI
+failure illustrates this risk: the saved CNN misses 118 of 120 positive frames
+in one test video, despite detecting all 120 in a different validation video.
+This establishes a reliability concern, not a measured clinical harm rate.
+Because predictions within a video are correlated, frame-level averages can
+also hide failures affecting an entire examination. We therefore analyzed
+video-level concentration, retained the complete dataset, and did not tune
+thresholds on the inspected test cases. Code now requires explicit final-test
+access and distinguishes fitted validation results. However, prior test
+inspection cannot be undone; it must be disclosed before further performance
+claims. Clinical review, patient-independent evaluation and confirmation of
+annotation semantics remain barriers to judging acceptability. No clinical
+deployment or diagnostic decision is justified by the evidence presented here.
+
+Confidential cervical images and patient-linked metadata require restricted
+handling. This report contains only aggregate statistics and a vector plot of
+aggregate scores; it does not contain photographs, case identifiers or
+individual predictions. The browser prototype processes frames locally, but
+model/runtime downloads, storage behavior and device security still need review
+before clinical use. Unknown patient linkage could produce leakage, and
+smartphone or acquisition differences could create unequal performance across
+sites or patient groups. Such disparities have not been measured because
+appropriate grouping metadata and approved subgroup analyses are unavailable.
+Practical safeguards are to verify dataset permissions and model-training
+provenance, document any local retention/export of images, evaluate errors per
+video and acquisition subgroup where authorized, and keep clinician oversight
+and a clear research-only boundary. These safeguards require confirmation with
+the hosting lab rather than an assumption of regulatory or clinical validation.
