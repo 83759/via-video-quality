@@ -6,14 +6,21 @@ to the home screen like a normal app. It:
 1. takes one photo per second with the rear camera, 120 photos in total;
 2. keeps the photos, then runs the model on the phone (nothing is uploaded);
 3. shows, for every photo, whether it is blurry, has the cervix out of view
-   (ROI), reflections, blood, or occlusion, and the frame where acetic acid is
-   applied (t0).
+   (ROI), reflections, blood, or occlusion, whether the acetic acid
+   application (t0) is in the recording, and its frame.
 
-The model is the `dinov2_tcn_roi` run
-`results/3271655/experiments/dinov2_tcn_roi/20261130T224621964493Z`:
-a frozen DINOv2 ViT-S/14 and temporal CNN for blur, reflections, blood,
-occlusion, and t0, and a finetuned DINOv2 for ROI. Thresholds are the
-validation-tuned ones saved in that run.
+The model is a fitted `dinov2_final` run (`source_run` in
+`webapp/models/settings.json` names it). Each label comes from the source that
+run selected on validation, with that source's validation-tuned threshold:
+
+- `quality_tcn` and `t0_loc`: temporal CNNs over frozen DINOv2 ViT-S/14
+  class tokens of the centre square of each photo;
+- `cervix_tcn`: a temporal CNN over frozen DINOv2 features of the whole photo,
+  turned upright, with patch tokens averaged over the frozen cervix U-Net's
+  mask, plus a frame-wise ROI head over the mask statistics;
+- `roi_branch`: a finetuned DINOv2 over the whole letterboxed photo and the
+  mask statistics;
+- `t0_event`: says whether t0 is in the recording at all.
 
 Photos and results can be saved as a ZIP (photos plus `results.csv`) or as the
 CSV alone.
@@ -21,19 +28,21 @@ CSV alone.
 ## Export the models
 
 The models are not committed. Create them from the run's checkpoints, from the
-repository root:
+repository root. The cervix U-Net weights must be at
+`results/models/cervix_segmentation/resnet34_best_model.pth`.
 
 ```bash
-pip install torch torchvision timm onnx onnxruntime onnxscript
-python webapp/export_models.py \
-  --run results/3271655/experiments/dinov2_tcn_roi/20261130T224621964493Z
+pip install torch torchvision timm onnx onnxruntime onnxscript segmentation-models-pytorch
+python webapp/export_models.py --run results/JOB/experiments/dinov2_final/TIMESTAMP
 ```
 
-This writes `encoder.onnx` and `roi.onnx` (about 44 MB each),
-`temporal.onnx`, and `settings.json` to `webapp/models/`. Weights are stored as
-float16 to halve the download; computation stays float32. The script runs one
-short video through the exported models and stops if any probability differs
-from PyTorch by more than 0.01 (it is about 0.002).
+This writes to `webapp/models/`: `dinov2.onnx` (44 MB, shared by every
+source), `segmenter.onnx` (the U-Net, 49 MB), `cervix_features.onnx`,
+`roi.onnx` (44 MB, only when ROI comes from `roi_branch`), one small temporal
+model per selected source, and `settings.json`. Weights are stored as float16
+to halve the download; computation stays float32. The script runs one short
+video through the exported models and stops if any output differs from
+PyTorch by more than 0.01 (it is about 0.003).
 
 ## Run it on a phone
 
@@ -51,14 +60,16 @@ Then open `http://localhost:8000` in Chrome on the phone.
 
 **Hosted.** Copy the `webapp/` folder, including `models/`, to any static
 HTTPS host (for example GitHub Pages). Open the address in Chrome and choose
-*Add to Home screen*. The models (about 90 MB) download once; after that the
+*Add to Home screen*. The models (about 140 MB) download once; after that the
 app works offline.
 
 ## How it runs
 
 - `capture.js` takes the photos. `model.js` prepares each photo like the
-  Python pipeline (centre square for the frame encoder, whole frame with black
-  bars for ROI, both 224 x 224) and runs the models with
+  Python pipeline (the centre square at 224 x 224 for DINOv2; the whole photo
+  turned upright at 384 x 384 for the U-Net, and that image downsized to
+  224 x 224 for DINOv2; the whole photo with black bars at 224 x 224 for
+  `roi_branch`) and runs the models with
   [ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/).
 - It uses the phone's GPU through WebGPU when Chrome supports it, otherwise
   the CPU with up to four threads. Add `?backend=wasm` to the address to force
@@ -70,6 +81,7 @@ app works offline.
   The browser's own scaling changed blur decisions noticeably on large frames,
   so it is not used.
 
-t0 is the most likely frame according to the model. The model always names a
-frame, even when the acid application is not in the recording, because
-training excluded videos without a visible t0.
+t0 is the most likely frame according to the selected t0 source. That model
+always names a frame, because its training excluded videos without a visible
+t0, so the app also shows `t0_event`'s decision on whether the application is
+in the recording.

@@ -134,7 +134,7 @@ async function analyse() {
 }
 
 function showResults() {
-  const { targetNames, flags, t0Scores, t0Frame } = result;
+  const { targetNames, flags, t0Scores, t0Frame, t0Present, t0PresentScore } = result;
   const goodFrames = flags.filter((row) => !row.includes(true)).length;
   const summary = [
     ["Good frames (no defect)", `${goodFrames} / ${flags.length}`],
@@ -142,7 +142,14 @@ function showResults() {
       labelName(name),
       `${flags.filter((row) => row[label]).length} frames`,
     ]),
-    ["Acetic acid applied (t0)", `frame ${t0Frame} (p = ${t0Scores[t0Frame - 1].toFixed(2)})`],
+    [
+      "Acetic acid application (t0) recorded",
+      `${t0Present ? "yes" : "no"} (p = ${t0PresentScore.toFixed(2)})`,
+    ],
+    [
+      t0Present ? "Acetic acid applied (t0)" : "Most likely t0 frame",
+      `frame ${t0Frame} (p = ${t0Scores[t0Frame - 1].toFixed(2)})`,
+    ],
   ];
   $("summary").replaceChildren(
     ...summary.flatMap(([name, value]) => [element("span", name), element("span", value, "value")]),
@@ -208,13 +215,15 @@ function saveResults() {
 }
 
 function resultsCsv() {
-  const { targetNames, scores, flags, t0Scores, t0Frame } = result;
+  const { targetNames, scores, flags, t0Scores, t0Frame, t0Present, t0PresentScore } = result;
   const header = [
     "frame",
     "photo",
     ...targetNames.flatMap((name) => [`${name}_score`, name]),
     "t0_probability",
     "t0",
+    "t0_recorded_probability",
+    "t0_recorded",
   ];
   const lines = scores.map((row, frame) => [
     frame + 1,
@@ -222,6 +231,8 @@ function resultsCsv() {
     ...row.flatMap((score, label) => [score.toFixed(6), Number(flags[frame][label])]),
     t0Scores[frame].toFixed(6),
     Number(frame === t0Frame - 1),
+    t0PresentScore.toFixed(6),
+    Number(t0Present),
   ]);
   return [header, ...lines].map((line) => line.join(",")).join("\n") + "\n";
 }

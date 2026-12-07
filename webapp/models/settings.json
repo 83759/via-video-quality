@@ -1,9 +1,12 @@
 {
-  "version": "59304a4e4428",
-  "source_run": "results/3271655/experiments/dinov2_tcn_roi/20261130T224621964493Z",
+  "version": "a15084b77b1b",
+  "source_run": "results/3278106/experiments/dinov2_final/20261206T180101486578Z",
   "frames": 120,
   "image_size": 224,
+  "segmentation_size": 384,
   "feature_size": 384,
+  "statistics_start": 768,
+  "statistics_size": 9,
   "target_names": [
     "blurry",
     "roi",
@@ -11,17 +14,107 @@
     "blood",
     "occlusion"
   ],
-  "thresholds": [
-    0.31119656562805176,
-    0.6134079098701477,
-    0.09024091809988022,
-    0.568600058555603,
-    0.8283695578575134
-  ],
-  "roi_threshold": 0.7096861600875854,
+  "label_sources": {
+    "blurry": "quality_tcn",
+    "roi": "roi_branch",
+    "reflections": "cervix_tcn",
+    "blood": "cervix_tcn",
+    "occlusion": "cervix_tcn"
+  },
+  "t0_source": "t0_loc",
+  "t0_presence_source": "t0_event",
+  "t0_presence_threshold": 0.5521328449249268,
+  "sources": {
+    "cervix_tcn": {
+      "features": "cervix",
+      "target_names": [
+        "blurry",
+        "roi",
+        "reflections",
+        "blood",
+        "occlusion"
+      ],
+      "thresholds": [
+        0.2882530093193054,
+        0.6607783436775208,
+        0.3982965350151062,
+        0.4859640300273895,
+        0.6874792575836182
+      ],
+      "t0_prediction": "argmax"
+    },
+    "quality_tcn": {
+      "features": "dinov2",
+      "target_names": [
+        "blurry",
+        "roi",
+        "reflections",
+        "blood",
+        "occlusion"
+      ],
+      "thresholds": [
+        0.32230091094970703,
+        0.6662801504135132,
+        0.18063879013061523,
+        0.5227633714675903,
+        0.8371642827987671
+      ],
+      "t0_prediction": "argmax"
+    },
+    "t0_event": {
+      "features": "dinov2",
+      "target_names": [
+        "blurry",
+        "roi",
+        "reflections",
+        "blood",
+        "occlusion"
+      ],
+      "thresholds": [
+        0.3152802884578705,
+        0.32938987016677856,
+        0.29566890001296997,
+        0.4043923318386078,
+        0.7301397919654846
+      ],
+      "t0_prediction": "argmax"
+    },
+    "t0_loc": {
+      "features": "dinov2",
+      "target_names": [
+        "blurry",
+        "roi",
+        "reflections",
+        "blood",
+        "occlusion"
+      ],
+      "thresholds": [
+        0.2704055905342102,
+        0.4007238745689392,
+        0.22840501368045807,
+        0.4672175943851471,
+        0.5922263264656067
+      ],
+      "t0_prediction": "argmax"
+    },
+    "roi_branch": {
+      "features": "roi",
+      "target_names": [
+        "roi"
+      ],
+      "thresholds": [
+        0.8963642716407776
+      ]
+    }
+  },
   "model_bytes": {
-    "encoder": 43500394,
-    "roi": 43877365,
-    "temporal": 234976
+    "cervix_features": 176925,
+    "cervix_tcn": 410564,
+    "dinov2": 43476043,
+    "quality_tcn": 250007,
+    "roi": 44053887,
+    "segmenter": 48919703,
+    "t0_event": 390252,
+    "t0_loc": 364695
   }
 }
