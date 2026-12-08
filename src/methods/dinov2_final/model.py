@@ -85,7 +85,10 @@ class T0EventTCN(DINOv2TemporalCNN):
         t0_peak_margin = torch.where(mask.any(dim=1, keepdim=True), t0_peak - t0_mean, 0.0)
 
         probs = t0_masked.softmax(dim=1)
-        probs = torch.where(torch.isfinite(probs), probs, 0.0)
+        # Softmax is never infinite, only NaN when every frame is masked.
+        # isfinite would export to ONNX with a cast to double, which ONNX
+        # Runtime Web cannot run.
+        probs = torch.where(torch.isnan(probs), 0.0, probs)
         entropy = -(
             probs * torch.log(probs.clamp(min=1e-8)) * mask.float()
         ).sum(dim=1, keepdim=True) / valid_frames.log().clamp(min=1.0)
