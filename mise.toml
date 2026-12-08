@@ -1,3 +1,7 @@
+[tools]
+cloudflared = "2026.11.2"
+miniserve = "0.35.0"
+
 [tasks.submit]
 description = "Submit main.py to SCITAS Jed, stream output, and download results"
 run = "./scripts/submit.sh src/main.py --batch slurm/jed.sbatch --env .env --config config.json --"
@@ -9,3 +13,36 @@ run = "./scripts/submit.sh --resume"
 [tasks.cancel]
 description = "Cancel a remote Slurm job by ID"
 run = "./scripts/submit.sh --cancel"
+
+[tasks.app]
+description = "Serve the phone app locally and give it a temporary public HTTPS address"
+quiet = true
+run = '''
+log=$(mktemp)
+miniserve webapp --index index.html --interfaces 127.0.0.1 --port 8000 >/dev/null 2>&1 &
+server=$!
+# HTTP/2 goes over TCP 443; networks that block UDP stop the default QUIC.
+cloudflared tunnel --protocol http2 --url http://localhost:8000 >"$log" 2>&1 &
+tunnel=$!
+stop() { kill $server $tunnel 2>/dev/null; rm -f "$log"; }
+trap stop EXIT
+trap 'exit 130' INT TERM
+
+echo "Starting the tunnel..."
+waited=0
+until grep -q "Registered tunnel connection" "$log"; do
+  if ! kill -0 $tunnel 2>/dev/null || [ $waited -ge 60 ]; then
+    echo "The tunnel did not start. cloudflared output:"
+    cat "$log"
+    exit 1
+  fi
+  sleep 1
+  waited=$((waited + 1))
+done
+url=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$log" | head -n 1)
+echo
+echo "Open on the phone: $url"
+echo "(A new address can take a minute to become reachable.)"
+echo "Press Ctrl-C to stop."
+wait $tunnel
+'''

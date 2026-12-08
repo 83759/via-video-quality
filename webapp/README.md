@@ -58,6 +58,12 @@ adb reverse tcp:8000 tcp:8000
 
 Then open `http://localhost:8000` in Chrome on the phone.
 
+**Without USB.** With [mise](https://mise.jdx.dev), `mise install` installs
+`miniserve` and `cloudflared`, and `mise app` serves this folder and prints a
+temporary `https://….trycloudflare.com` address to open on the phone. It needs
+no Cloudflare account. Anyone with the address can load the app while the
+task runs; photos never leave the phone. Stop it with Ctrl-C.
+
 **Hosted.** Copy the `webapp/` folder, including `models/`, to any static
 HTTPS host (for example GitHub Pages). Open the address in Chrome and choose
 *Add to Home screen*. The models (about 140 MB) download once; after that the
