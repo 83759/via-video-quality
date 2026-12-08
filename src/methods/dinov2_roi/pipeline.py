@@ -1,9 +1,10 @@
-"""Combine a fitted DINOv2 temporal model with the ROI-only frame branch."""
+"""The ROI-only frame branch, alone or replacing the ROI column of a fitted temporal model."""
 
 import sys
 from pathlib import Path
 from typing import Callable, Optional
 
+import numpy as np
 import torch
 
 from torch.utils.data import DataLoader, Dataset, Subset
@@ -48,7 +49,7 @@ class ROIFrames(Dataset):
 class DINOv2ROIPipeline:
     def __init__(
         self,
-        temporal_method,
+        temporal_method: Optional,
         roi_method,
         *,
         encoder,
@@ -58,15 +59,22 @@ class DINOv2ROIPipeline:
         num_workers: int,
         extra_inputs: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
     ):
-        """extra_inputs maps a video's temporal features to the ROI branch's extra values."""
+        """extra_inputs maps a video's temporal features to the ROI branch's extra values.
+
+        Without a temporal_method, predictions contain the ROI column only and
+        the encoder's features serve only as the ROI branch's extra values.
+        """
+        self.temporal_method = temporal_method
         self.roi_method = roi_method
         self.extra_inputs = extra_inputs
         self.image_cache_dir = image_cache_dir
         self.batch_size = batch_size
         self.num_workers = num_workers
-        # Predicts every label and t0 from cached DINOv2 features.
+        # Caches the encoder's features; with a temporal model it also predicts
+        # every label and t0 from them. Feature extraction only reads the
+        # method's device, so the ROI model stands in when there is none.
         self.features = VideoPipeline(
-            temporal_method,
+            temporal_method if temporal_method is not None else roi_method,
             encoder=encoder,
             cache_dir=feature_cache_dir,
             batch_size=batch_size,
@@ -96,7 +104,9 @@ class DINOv2ROIPipeline:
         ]
 
     def predict(self, dataset) -> DatasetPredictions:
-        """Predict with the temporal model, then replace its ROI column."""
+        """Predict ROI per frame, replacing the temporal model's ROI column when there is one."""
+        if self.temporal_method is None:
+            return self._predict_roi(dataset)
         predictions = self.features.predict(dataset)
         rows = {identifier: row for row, identifier in enumerate(predictions.identifiers)}
 
@@ -112,6 +122,25 @@ class DINOv2ROIPipeline:
             predictions.scores[indices, ROI_INDEX] = roi.scores[:, 0]
             predictions.labels[indices, ROI_INDEX] = roi.labels[:, 0]
         return predictions
+
+    def _predict_roi(self, dataset) -> DatasetPredictions:
+        scores, labels, identifiers = [], [], []
+        for video in tqdm(
+            self.video_loader(self.features.transform(dataset)),
+            desc="ROI prediction",
+            file=sys.stdout,
+            mininterval=0.5,
+        ):
+            roi = self.roi_method.predict(video["images"], video["extra"])
+            scores.append(roi.scores)
+            labels.append(roi.labels)
+            identifiers.extend((video["case_id"], frame) for frame in video["frame_index"])
+        return DatasetPredictions(
+            scores=np.concatenate(scores),
+            labels=np.concatenate(labels),
+            target_names=("roi",),
+            identifiers=identifiers,
+        )
 
     def _extra(self, video_features, video) -> torch.Tensor:
         if self.extra_inputs is None:

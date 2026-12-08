@@ -22,7 +22,7 @@ and preserve the separation between architectures, experiments, and evaluation.
 | `src/methods/video_tcn/data.py` | Adapt canonical video records to cached feature tensors and padded batches. No annotation loading or split selection. |
 | `src/configuration.py` | Load dataset paths from `config.json`. Model and experiment parameters belong in Python code. |
 | `src/main.py` | Thin CLI dispatcher. Register runnable experiments in `EXPERIMENTS`; keep their implementation in `src/experiments/`. |
-| `webapp/` | Phone web app that records 120 photos at 1 fps and runs an exported `dinov2_final` run on the device, taking each label from the source that run selected. `export_models.py` writes the ONNX models to `webapp/models/` and checks them against PyTorch. No training or evaluation. |
+| `webapp/` | Phone web app that records 120 photos at 1 fps and runs an exported `dinov2_final` run on the device, taking each output from the final model's fixed sources (`FINAL_LABEL_SOURCES` in `src/experiments/dinov2_final/experiment.py`). `export_models.py` writes the ONNX models to `webapp/models/` and checks them against PyTorch. No training or evaluation. |
 | `scripts/`, `slurm/`, `mise.toml` | Cluster submission, monitoring, downloads, and resource requests. |
 | `tests/` | Automated checks of method behavior, splits, training, and evaluation. |
 | `results/experiments/<name>/<timestamp>/` | Generated checkpoints, settings, split assignments, histories, and evaluation outputs. |
@@ -121,6 +121,14 @@ and cache settings on the method pipeline, not on `testing.test`.
   `results/models/cervix_segmentation/resnet34_best_model.pth`.
   `dinov2_best_per_label_evaluate --checkpoint RUN/best_roi.pt --final-test`
   restores the run without retraining.
+- `dinov2_final` takes blur, reflections, blood, and occlusion from a temporal
+  CNN over frozen DINOv2 features (`quality_tcn`), ROI from a finetuned DINOv2
+  reading the whole letterboxed frame and the frozen cervix U-Net's mask
+  statistics (`roi_branch`), and t0 and whether t0 is visible from two t0
+  temporal CNNs. These fixed sources are `FINAL_LABEL_SOURCES`; other
+  candidates are scored on validation only as diagnostics.
+  `dinov2_final_evaluate --checkpoint RUN/best_roi.pt --final-test` restores
+  the run without retraining.
 - All experiments use `src/testing/pipeline.py`. Optional event reports in
   `src/testing/events.py` export t0 scores, predictions, error metrics, and an
   error plot without running a model. `video_tcn_evaluate --checkpoint PATH` evaluates saved temporal

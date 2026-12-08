@@ -10,17 +10,17 @@ to the home screen like a normal app. It:
    application (t0) is in the recording, and its frame.
 
 The model is a fitted `dinov2_final` run (`source_run` in
-`webapp/models/settings.json` names it). Each label comes from the source that
-run selected on validation, with that source's validation-tuned threshold:
+`webapp/models/settings.json` names it). Each output comes from the final
+model's fixed source, with that source's validation-tuned threshold:
 
-- `quality_tcn` and `t0_loc`: temporal CNNs over frozen DINOv2 ViT-S/14
-  class tokens of the centre square of each photo;
-- `cervix_tcn`: a temporal CNN over frozen DINOv2 features of the whole photo,
-  turned upright, with patch tokens averaged over the frozen cervix U-Net's
-  mask, plus a frame-wise ROI head over the mask statistics;
-- `roi_branch`: a finetuned DINOv2 over the whole letterboxed photo and the
-  mask statistics;
-- `t0_event`: says whether t0 is in the recording at all.
+- `quality_tcn`: blurry, reflections, blood, and occlusion, from a temporal
+  CNN over frozen DINOv2 ViT-S/14 class tokens of the centre square of each
+  photo;
+- `roi_branch`: ROI, from a finetuned DINOv2 over the whole letterboxed photo
+  and the frozen cervix U-Net's mask statistics;
+- `t0_loc`: the t0 frame, from a temporal CNN over the same features as
+  `quality_tcn`;
+- `t0_event`: whether t0 is in the recording at all.
 
 Photos and results can be saved as a ZIP (photos plus `results.csv`) or as the
 CSV alone.

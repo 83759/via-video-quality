@@ -286,7 +286,11 @@ class DINOv2FinalExperimentTests(unittest.TestCase):
             self.assertEqual(selection["labels"]["roi"], "roi_branch")
             for defect in QUALITY_ONLY_TARGETS:
                 self.assertEqual(selection["labels"][defect], "quality_tcn")
-            self.assertIn(selection["t0"], {"t0_loc", "t0_event"})
+            self.assertEqual(selection["t0"], "t0_loc")
+            self.assertEqual(selection["t0_presence"], "t0_event")
+            self.assertIn("quality_tcn", selection["validation"])
+            self.assertNotIn("cervix_tcn", selection["validation"])
+            self.assertFalse((run_dir / "best_cervix_tcn.pt").exists())
 
             with self.assertRaises(ValueError):
                 evaluate.run(config, run_dir / "best_roi.pt")

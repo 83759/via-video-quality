@@ -40,7 +40,7 @@ from experiments.video_tcn.training import (
     configure_workers,
     split_development_videos,
 )
-from methods.dinov2_cervix import CervixDINOv2Encoder, DINOv2CervixMethod
+from methods.dinov2_cervix import CervixDINOv2Encoder
 from methods.dinov2_cervix.model import MASK_STATISTICS, mask_statistics_of
 from methods.dinov2_final import (
     QUALITY_ONLY_TARGETS,
@@ -153,13 +153,34 @@ EXAMS_FILE = "annotations_exams.csv"
 
 CANDIDATE_OUTPUTS = {
     "quality_tcn": QUALITY_ONLY_TARGETS,
-    "cervix_tcn": (*TARGET_NAMES, "t0"),
     "roi_branch": ("roi",),
     "quality_seq": QUALITY_ONLY_TARGETS,
     "quality_seq_gated": QUALITY_ONLY_TARGETS,
     "t0_loc": ("t0",),
     "t0_event": ("t0",),
 }
+
+# The final model's source for each output. Every candidate is still scored on
+# validation, but only as a diagnostic; it does not change these sources.
+FINAL_LABEL_SOURCES = {
+    "blurry": "quality_tcn",
+    "roi": "roi_branch",
+    "reflections": "quality_tcn",
+    "blood": "quality_tcn",
+    "occlusion": "quality_tcn",
+}
+FINAL_T0_SOURCE = "t0_loc"
+FINAL_T0_PRESENCE_SOURCE = "t0_event"
+
+
+def final_selection(selection: dict) -> dict:
+    """A run's selection with the final model's fixed sources."""
+    return {
+        **selection,
+        "labels": dict(FINAL_LABEL_SOURCES),
+        "t0": FINAL_T0_SOURCE,
+        "t0_presence": FINAL_T0_PRESENCE_SOURCE,
+    }
 
 
 def run(
@@ -217,7 +238,6 @@ def run(
             validation_set,
             validation_frames,
             quality_method,
-            cervix_method,
             roi_method,
             seq_method,
             seq_gated_method,
@@ -241,7 +261,6 @@ def run(
                 threshold=INITIAL_THRESHOLD,
                 device=device,
             ),
-            cervix_method=cervix_method,
             use_cervix=use_cervix,
             device=device,
             num_workers=num_workers,
@@ -278,18 +297,6 @@ def run(
         )
         quality_method.save(output_dir / "best_quality_tcn.pt")
 
-        cervix_method = None
-        if use_cervix:
-            cervix_method = _train_cervix(
-                dataset,
-                train_cases=train_cases,
-                validation_cases=validation_cases,
-                device=device,
-                num_workers=num_workers,
-                output_dir=output_dir,
-            )
-            cervix_method.save(output_dir / "best_cervix_tcn.pt")
-
         roi_method = _train_roi(
             dataset,
             feature_encoder=(
@@ -322,7 +329,6 @@ def run(
             ),
             seq_method=seq_method,
             seq_gated_method=seq_gated_method,
-            cervix_method=cervix_method,
             use_cervix=use_cervix,
             device=device,
             num_workers=num_workers,
@@ -370,7 +376,7 @@ def run(
         sources,
         selection["labels"],
         selection["t0"],
-        t0_presence_source="t0_event",
+        t0_presence_source=selection["t0_presence"],
     )
     result = evaluate_run(
         final_pipeline,
@@ -391,7 +397,6 @@ def run(
             "seq_gated_method": seq_gated_method,
             "t0_loc_method": t0_loc_method,
             "t0_method": t0_method,
-            "cervix_method": cervix_method,
         },
         benchmark_split=benchmark_split,
         device=device,
@@ -410,7 +415,6 @@ def build_sources(
     t0_loc_method: Optional[DINOv2TCNMethod] = None,
     seq_method: Optional[SequentialQualityMethod] = None,
     seq_gated_method: Optional[SequentialQualityMethod] = None,
-    cervix_method: DINOv2CervixMethod = None,
     use_cervix: bool = False,
     device: torch.device,
     num_workers: int,
@@ -418,7 +422,11 @@ def build_sources(
     cervix_cache: Path = CERVIX_FEATURE_CACHE,
     image_cache: Path = IMAGE_CACHE,
 ) -> dict:
-    """Build all candidate pipelines sharing common frozen encoders cleanly."""
+    """Build all candidate pipelines sharing common frozen encoders.
+
+    With use_cervix, the ROI branch reads the cervix mask statistics; the
+    cervix features feed no temporal model.
+    """
     dino_encoder = DINOv2Encoder()
     quality_pipeline = VideoPipeline(
         quality_method,
@@ -427,32 +435,16 @@ def build_sources(
         batch_size=CACHE_BATCH_SIZE,
         num_workers=num_workers,
     )
-    cervix_encoder = (
-        CervixDINOv2Encoder(SEGMENTATION_WEIGHTS)
-        if use_cervix and SEGMENTATION_WEIGHTS.is_file()
-        else None
-    )
-    cervix_pipeline = (
-        VideoPipeline(
-            cervix_method,
-            encoder=cervix_encoder,
-            cache_dir=cervix_cache,
-            batch_size=CACHE_BATCH_SIZE,
-            num_workers=num_workers,
-        )
-        if cervix_method is not None and cervix_encoder is not None
-        else None
-    )
-    roi_feature_provider = cervix_pipeline if cervix_encoder is not None else quality_pipeline
+    use_cervix = use_cervix and SEGMENTATION_WEIGHTS.is_file()
     roi_branch = DINOv2ROIPipeline(
-        roi_feature_provider.method,
+        None,
         roi_method,
-        encoder=roi_feature_provider.encoder,
-        feature_cache_dir=cervix_cache if cervix_encoder is not None else feature_cache,
+        encoder=CervixDINOv2Encoder(SEGMENTATION_WEIGHTS) if use_cervix else dino_encoder,
+        feature_cache_dir=cervix_cache if use_cervix else feature_cache,
         image_cache_dir=image_cache,
         batch_size=CACHE_BATCH_SIZE,
         num_workers=num_workers,
-        extra_inputs=mask_statistics_of if cervix_encoder is not None else None,
+        extra_inputs=mask_statistics_of if use_cervix else None,
     )
     sources = {
         "quality_tcn": quality_pipeline,
@@ -485,8 +477,6 @@ def build_sources(
             roi_branch,
             feature_pipeline=quality_pipeline,
         )
-    if cervix_pipeline is not None:
-        sources["cervix_tcn"] = cervix_pipeline
     return sources
 
 
@@ -599,64 +589,6 @@ def _train_quality(features, train_set, validation_set, *, device, output_dir: P
     return best_method
 
 
-def _train_cervix(
-    dataset,
-    *,
-    train_cases,
-    validation_cases,
-    device,
-    num_workers: int,
-    output_dir: Path,
-) -> DINOv2CervixMethod:
-    """Train cervix-focused DINOv2-TCN when segmentation weights exist."""
-    method = DINOv2CervixMethod(
-        width=64,
-        dilations=DILATIONS,
-        dropout=0.3,
-        threshold=INITIAL_THRESHOLD,
-        device=device,
-    )
-    pipeline = VideoPipeline(
-        method,
-        encoder=CervixDINOv2Encoder(SEGMENTATION_WEIGHTS),
-        cache_dir=CERVIX_FEATURE_CACHE,
-        batch_size=CACHE_BATCH_SIZE,
-        num_workers=num_workers,
-    )
-    features = pipeline.transform(dataset.train)
-    train_set = Subset(
-        features,
-        [i for i, video in enumerate(features.samples) if video.case_id in train_cases],
-    )
-    validation_set = Subset(
-        features,
-        [
-            i
-            for i, video in enumerate(features.samples)
-            if video.case_id in validation_cases
-        ],
-    )
-    method.fit(
-        pipeline.loader(train_set, batch_size=VIDEO_BATCH_SIZE, shuffle=True),
-        pipeline.loader(validation_set, batch_size=VIDEO_BATCH_SIZE, shuffle=False),
-        optimizer=torch.optim.Adam(
-            method.model.parameters(),
-            lr=1e-3,
-            weight_decay=TEMPORAL_WEIGHT_DECAY,
-        ),
-        criterion=build_loss(
-            train_set,
-            class_weight_power=CLASS_WEIGHT_POWER,
-            t0_weight=T0_BASELINE_WEIGHT,
-        ),
-        num_epochs=MAX_TEMPORAL_EPOCHS,
-        checkpoint_path=output_dir / "best_cervix_tcn.pt",
-        early_stopping_patience=EARLY_STOPPING_PATIENCE,
-    )
-    tune_thresholds(method, validation_set, input_key="features")
-    return method
-
-
 def _train_roi(
     dataset,
     *,
@@ -671,15 +603,8 @@ def _train_roi(
     output_dir: Path,
 ) -> ROIMethod:
     """Tune ROI branch across augmentation presets and trainable ViT block counts."""
-    probe_temporal = DINOv2TCNMethod(
-        width=8,
-        dilations=(1, 2),
-        dropout=0.0,
-        threshold=INITIAL_THRESHOLD,
-        device=device,
-    )
     roi_pipeline = DINOv2ROIPipeline(
-        probe_temporal,
+        None,
         ROIMethod(extra_features=extra_features, device=device),
         encoder=feature_encoder,
         feature_cache_dir=feature_cache,
@@ -946,7 +871,7 @@ def _select_candidates(
     output_dir: Path,
     use_cervix: bool,
 ) -> dict:
-    """Evaluate every candidate on validation and select the best source per output."""
+    """Score every candidate on validation and return the final model's fixed sources."""
     validation_scores = {}
     rows = []
     for name, source in sources.items():
@@ -989,30 +914,11 @@ def _select_candidates(
 
     _save_csv(rows, output_dir / "candidates_validation.csv")
 
-    labels = {}
-    for label in TARGET_NAMES:
-        eligible = [
-            name for name in sources if label in CANDIDATE_OUTPUTS[name]
-        ]
-        labels[label] = max(
-            eligible,
-            key=lambda name: validation_scores[name][label],
-        )
-
-    t0_eligible = [name for name in sources if "t0" in CANDIDATE_OUTPUTS[name]]
-    t0_source = min(
-        t0_eligible,
-        key=lambda name: (
-            validation_scores[name]["t0_mae"],
-            -int(validation_scores[name].get("has_presence", False)),
-        ),
-    )
-    return {
-        "labels": labels,
-        "t0": t0_source,
-        "use_cervix": use_cervix,
-        "validation": validation_scores,
-    }
+    needed = set(FINAL_LABEL_SOURCES.values()) | {FINAL_T0_SOURCE, FINAL_T0_PRESENCE_SOURCE}
+    missing = needed - set(sources)
+    if missing:
+        raise ValueError(f"The final model needs the sources {sorted(missing)}")
+    return final_selection({"use_cervix": use_cervix, "validation": validation_scores})
 
 
 def _benchmark_pipeline(
@@ -1035,7 +941,6 @@ def _benchmark_pipeline(
             seq_method=methods["seq_method"],
             seq_gated_method=methods["seq_gated_method"],
             t0_method=methods["t0_method"],
-            cervix_method=methods["cervix_method"],
             use_cervix=selection["use_cervix"],
             device=device,
             num_workers=num_workers,
@@ -1047,7 +952,7 @@ def _benchmark_pipeline(
             cold_sources,
             selection["labels"],
             selection["t0"],
-            t0_presence_source="t0_event",
+            t0_presence_source=selection["t0_presence"],
         )
         cold = benchmark_single_video_inference(
             cold_pipeline,
@@ -1110,7 +1015,6 @@ def _resume_stages(
         "best_roi.pt",
         "best_quality_seq.pt",
         "best_quality_seq_gated.pt",
-        "best_cervix_tcn.pt",
         "trials_quality.csv",
         "trials_roi.csv",
         "trials_sequential.csv",
@@ -1139,19 +1043,12 @@ def _resume_stages(
         if seq_gated_path.is_file()
         else None
     )
-    cervix_path = output_dir / "best_cervix_tcn.pt"
-    cervix_method = (
-        DINOv2CervixMethod.from_checkpoint(cervix_path, device=device)
-        if use_cervix and cervix_path.is_file()
-        else None
-    )
     print(f"Resumed Stages 1-3 cleanly from {run_dir}", flush=True)
     return (
         train_set,
         validation_set,
         validation_frames,
         quality_method,
-        cervix_method,
         roi_method,
         seq_method,
         seq_gated_method,

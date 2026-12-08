@@ -8,8 +8,8 @@
 //   token, the patch tokens averaged over the cervix, and mask statistics.
 // When ROI comes from roi_branch, a finetuned DINOv2 also reads the whole photo
 // letterboxed into 224 x 224 with those mask statistics. Temporal models then
-// read each video's features, and every label is taken from the source chosen
-// on validation (settings.label_sources) with that source's threshold. All
+// read each video's features, and every label is taken from the final model's
+// fixed source (settings.label_sources) with that source's threshold. All
 // image models normalize the 0-255 RGB values themselves.
 
 import * as ort from "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.webgpu.min.mjs";

@@ -1,9 +1,9 @@
 """Export a fitted dinov2_final run to ONNX models for the phone web app.
 
-The app reproduces the run's per-label selection (selection.json): each label
-comes from its selected source with that source's validation-tuned threshold,
-t0 from the selected t0 source, and whether t0 is in the recording from
-t0_event. Writes to webapp/models/:
+The app runs the final model's fixed sources (FINAL_LABEL_SOURCES in
+experiments/dinov2_final/experiment.py): each label comes from its source with
+that source's validation-tuned threshold, t0 from the t0 location model, and
+whether t0 is in the recording from t0_event. Writes to webapp/models/:
 
 - dinov2.onnx: the frozen pretrained DINOv2 ViT-S/14, a 224 x 224 frame to its
   tokens. It encodes the centre square for the plain DINOv2 sources and the
@@ -16,8 +16,7 @@ t0_event. Writes to webapp/models/:
 - roi.onnx, only when ROI comes from roi_branch: the finetuned ROI DINOv2, a
   letterboxed frame and its mask statistics to its ROI score, averaged with the
   score of its mirror image as in ROIMethod.predict.
-- one temporal model per needed source (quality_tcn, cervix_tcn, t0_loc,
-  t0_event): the features of a whole video to label scores and t0
+- one temporal model per needed source (quality_tcn, t0_loc, t0_event): the features of a whole video to label scores and t0
   probabilities, and for t0_event also the probability that t0 is present.
 
 Image inputs are float32 RGB values from 0 to 255 in NCHW order; the models
@@ -47,7 +46,7 @@ from torch.nn import functional as F
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from data import TARGET_NAMES  # noqa: E402
-from methods.dinov2_cervix import DINOv2CervixMethod  # noqa: E402
+from experiments.dinov2_final.experiment import final_selection  # noqa: E402
 from methods.dinov2_cervix.model import (  # noqa: E402
     BORDER_FRACTION,
     DINOV2_FEATURE_SIZE,
@@ -72,10 +71,10 @@ OUTPUT_DIR = Path(__file__).resolve().parent / "models"
 SEGMENTATION_WEIGHTS = Path("results/models/cervix_segmentation/resnet34_best_model.pth")
 
 # Checkpoint and input features of each temporal source; "dinov2" is the
-# class token of the centre square, "cervix" the CervixDINOv2Encoder features.
+# class token of the centre square. The cervix features only give the ROI
+# branch its mask statistics.
 TEMPORAL_SOURCES = {
     "quality_tcn": ("best_quality_tcn.pt", DINOv2TCNMethod, "dinov2"),
-    "cervix_tcn": ("best_cervix_tcn.pt", DINOv2CervixMethod, "cervix"),
     "t0_loc": ("best_t0_loc.pt", DINOv2TCNMethod, "dinov2"),
     "t0_event": ("best_t0_event.pt", T0EventMethod, "dinov2"),
 }
@@ -193,7 +192,7 @@ def main():
         "--run",
         type=Path,
         required=True,
-        help="dinov2_final run directory with selection.json and its checkpoints",
+        help="dinov2_final run directory with its checkpoints",
     )
     parser.add_argument(
         "--output",
@@ -203,7 +202,7 @@ def main():
     )
     args = parser.parse_args()
 
-    selection = json.loads((args.run / "selection.json").read_text())
+    selection = final_selection(json.loads((args.run / "selection.json").read_text()))
     if not selection.get("use_cervix"):
         raise ValueError("The app needs a run fitted with the cervix segmentation")
     label_sources = selection["labels"]
