@@ -142,14 +142,10 @@ function showResults() {
       labelName(name),
       `${flags.filter((row) => row[label]).length} frames`,
     ]),
-    [
-      "Acetic acid application (t0) recorded",
-      `${t0Present ? "yes" : "no"} (p = ${t0PresentScore.toFixed(2)})`,
-    ],
-    [
-      t0Present ? "Acetic acid applied (t0)" : "Most likely t0 frame",
-      `frame ${t0Frame} (p = ${t0Scores[t0Frame - 1].toFixed(2)})`,
-    ],
+    // Two separate models: t0_event says whether acetic acid was applied
+    // during the recording, t0_loc says at which frame.
+    ["t0 in video?", `${t0Present ? "yes" : "no"} (p = ${t0PresentScore.toFixed(2)})`],
+    ["t0 frame", `${t0Present ? "" : "if any, "}frame ${t0Frame} (p = ${t0Scores[t0Frame - 1].toFixed(2)})`],
   ];
   $("summary").replaceChildren(
     ...summary.flatMap(([name, value]) => [element("span", name), element("span", value, "value")]),
@@ -160,7 +156,11 @@ function showResults() {
     marked: (frame) => flags[frame][label],
     className: "flagged",
   }));
-  rows.push({ title: "t0", marked: (frame) => frame === t0Frame - 1, className: "t0" });
+  rows.push({
+    title: t0Present ? "t0" : "t0 (not in video)",
+    marked: (frame) => frame === t0Frame - 1,
+    className: t0Present ? "t0" : "t0-absent",
+  });
   $("timeline").replaceChildren(...rows.flatMap(timelineRow));
 
   $("frame-view").hidden = true;

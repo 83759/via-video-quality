@@ -137,6 +137,11 @@ progress {
   background: var(--t0);
 }
 
+/* The location model's frame when the event model says t0 is not in the video. */
+.timeline-row span.t0-absent {
+  background: var(--muted);
+}
+
 .timeline-row span.selected {
   outline: 2px solid var(--text);
   outline-offset: -2px;
