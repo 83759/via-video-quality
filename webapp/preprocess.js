@@ -55,62 +55,26 @@ export function letterboxedPixels(image, size) {
   return planar(resized, size, -left, -top);
 }
 
-// Cervix U-Net input, as portrait_frame: rotate landscape frames clockwise,
-// then resize the whole frame to size x size. Returns the resized RGBA image.
-export function portraitImage(image, size) {
-  const upright = image.width > image.height ? rotateClockwise(image) : image;
-  return resize(upright, size, size, BILINEAR);
-}
-
-// A square RGBA image as planar RGB floats from 0 to 255.
-export function planarPixels(image) {
-  return planar(image, image.width, 0, 0);
-}
-
-// DINOv2 input of the cervix features: the portrait image downsized like
-// F.interpolate(mode="bilinear", antialias=True), which is PIL's bilinear
-// filter without rounding to 8 bits.
-export function downsizedPixels(image, size) {
-  return planar(resize(image, size, size, BILINEAR, Float32Array), size, 0, 0);
-}
-
-// PIL's Image.transpose(ROTATE_270).
-function rotateClockwise(image) {
-  const { width, height, data } = image;
-  const rotated = new Uint8ClampedArray(data.length);
-  for (let y = 0; y < width; y++) {
-    for (let x = 0; x < height; x++) {
-      const source = ((height - 1 - x) * width + y) * 4;
-      const target = (y * height + x) * 4;
-      rotated[target] = data[source];
-      rotated[target + 1] = data[source + 1];
-      rotated[target + 2] = data[source + 2];
-      rotated[target + 3] = data[source + 3];
-    }
-  }
-  return { width: height, height: width, data: rotated };
-}
-
 // Pillow resizes horizontally, then vertically, rounding to 8 bits after each
-// pass; a Float32Array output keeps the values unrounded instead.
-function resize(image, width, height, filter, OutputArray = Uint8ClampedArray) {
+// pass.
+function resize(image, width, height, filter) {
   let result = image;
   if (width !== image.width) {
-    result = resamplePass(result, width, filter, true, OutputArray);
+    result = resamplePass(result, width, filter, true);
   }
   if (height !== image.height) {
-    result = resamplePass(result, height, filter, false, OutputArray);
+    result = resamplePass(result, height, filter, false);
   }
   return result;
 }
 
-function resamplePass(image, outputSize, filter, horizontal, OutputArray) {
+function resamplePass(image, outputSize, filter, horizontal) {
   const inputSize = horizontal ? image.width : image.height;
   const { starts, counts, weights, taps } = coefficients(inputSize, outputSize, filter);
   const width = horizontal ? outputSize : image.width;
   const height = horizontal ? image.height : outputSize;
   const input = image.data;
-  const output = new OutputArray(width * height * 4);
+  const output = new Uint8ClampedArray(width * height * 4);
   // Distance in bytes between neighbours along the resampled axis.
   const step = horizontal ? 4 : image.width * 4;
 

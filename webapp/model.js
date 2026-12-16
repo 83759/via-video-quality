@@ -1,30 +1,20 @@
 // Load the exported dinov2_final models and run them on recorded photos.
 //
-// Every photo gives two feature vectors, as in the Python pipeline (see
-// preprocess.js for the resizing):
-// - "dinov2": the DINOv2 class token of the centre square, 224 pixels;
-// - "cervix": the photo turned upright and resized to 384 x 384, segmented by
-//   the cervix U-Net and encoded by DINOv2 at 224 pixels, giving the class
-//   token, the patch tokens averaged over the cervix, and mask statistics.
-// When ROI comes from roi_branch, a finetuned DINOv2 also reads the whole photo
-// letterboxed into 224 x 224 with those mask statistics. Temporal models then
-// read each video's features, and every label is taken from the final model's
-// fixed source (settings.label_sources) with that source's threshold. All
-// image models normalize the 0-255 RGB values themselves.
+// Every photo gives the DINOv2 class token of its 224 x 224 centre square, as
+// in the Python pipeline (see preprocess.js for the resizing). When ROI comes
+// from roi_branch, a finetuned DINOv2 also reads the whole photo letterboxed
+// into 224 x 224. Temporal models then read each video's class tokens, and
+// every label is taken from the final model's fixed source
+// (settings.label_sources) with that source's threshold. All image models
+// normalize the 0-255 RGB values themselves.
 
 import * as ort from "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.webgpu.min.mjs";
 
-import {
-  croppedPixels,
-  downsizedPixels,
-  letterboxedPixels,
-  planarPixels,
-  portraitImage,
-} from "./preprocess.js";
+import { croppedPixels, letterboxedPixels } from "./preprocess.js";
 
 const MODEL_DIR = "models/";
 // Small models run on the CPU, which avoids GPU transfer overhead.
-const IMAGE_MODELS = new Set(["dinov2", "segmenter", "roi"]);
+const IMAGE_MODELS = new Set(["dinov2", "roi"]);
 const ROI_SOURCE = "roi_branch";
 const MAX_THREADS = 4;
 const DOWNLOAD_ATTEMPTS = 3;
@@ -32,7 +22,7 @@ const RETRY_DELAY_MS = 2000;
 
 export async function loadModels(onProgress) {
   const settings = await (await fetchOk(`${MODEL_DIR}settings.json`, { cache: "no-cache" })).json();
-  if (!settings.version || !settings.label_sources) {
+  if (!settings.version || !settings.label_sources || "segmentation_size" in settings) {
     throw new Error("models/settings.json is out of date; rerun webapp/export_models.py");
   }
   ort.env.wasm.numThreads = self.crossOriginIsolated
@@ -58,43 +48,20 @@ export async function loadModels(onProgress) {
 export async function analysePhotos(models, photos, onProgress) {
   const { settings, sessions } = models;
   const size = settings.image_size;
-  const dinov2Size = settings.feature_size;
-  const cervixSize = 2 * dinov2Size + settings.statistics_size;
-  const dinov2 = new Float32Array(photos.length * dinov2Size);
-  const cervix = new Float32Array(photos.length * cervixSize);
+  const featureSize = settings.feature_size;
+  const dinov2 = new Float32Array(photos.length * featureSize);
   const roiScores = sessions.roi ? new Float32Array(photos.length) : null;
 
   for (let index = 0; index < photos.length; index++) {
     const image = await decode(photos[index]);
-    const portrait = portraitImage(image, settings.segmentation_size);
-
-    // The centre square and the downsized portrait share one DINOv2 run.
-    const squares = new Float32Array(2 * 3 * size * size);
-    squares.set(croppedPixels(image, size));
-    squares.set(downsizedPixels(portrait, size), 3 * size * size);
-    const { tokens } = await sessions.dinov2.run({ images: imageTensor(squares, 2, size) });
-    const tokenCount = tokens.dims[1];
-    dinov2.set(tokens.data.subarray(0, dinov2Size), index * dinov2Size);
-
-    const { probability } = await sessions.segmenter.run({
-      images: imageTensor(planarPixels(portrait), 1, settings.segmentation_size),
+    const { features } = await sessions.dinov2.run({
+      images: imageTensor(croppedPixels(image, size), 1, size),
     });
-    const portraitTokens = new ort.Tensor(
-      "float32",
-      tokens.data.slice(tokenCount * dinov2Size),
-      [1, tokenCount, dinov2Size],
-    );
-    const { features } = await sessions.cervix_features.run({
-      tokens: portraitTokens,
-      probability,
-    });
-    cervix.set(features.data, index * cervixSize);
+    dinov2.set(features.data, index * featureSize);
 
     if (roiScores) {
-      const statistics = features.data.slice(settings.statistics_start);
       const roi = await sessions.roi.run({
         images: imageTensor(letterboxedPixels(image, size), 1, size),
-        extra: new ort.Tensor("float32", statistics, [1, statistics.length]),
       });
       roiScores[index] = roi.roi_scores.data[0];
     }
@@ -102,8 +69,7 @@ export async function analysePhotos(models, photos, onProgress) {
   }
 
   const inputs = {
-    dinov2: new ort.Tensor("float32", dinov2, [1, photos.length, dinov2Size]),
-    cervix: new ort.Tensor("float32", cervix, [1, photos.length, cervixSize]),
+    dinov2: new ort.Tensor("float32", dinov2, [1, photos.length, featureSize]),
   };
   const outputs = {};
   for (const [name, source] of Object.entries(settings.sources)) {

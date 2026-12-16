@@ -18,9 +18,9 @@ from experiments.dinov2_final.experiment import (
     _benchmark_pipeline,
     build_sources,
     final_selection,
+    require_no_segmentation,
 )
 from experiments.video_tcn.training import configure_workers
-from methods.dinov2_cervix.model import MASK_STATISTICS
 from methods.dinov2_final import SequentialQualityMethod, T0EventMethod
 from methods.dinov2_roi import ROIMethod
 from methods.dinov2_tcn import DINOv2TCNMethod
@@ -42,14 +42,11 @@ def run(dataset_config: dict, checkpoint_path: Path, *, final_test: bool = False
     dataset = load_dataset(dataset_config, exams_file=EXAMS_FILE)
     check_checkpoint_split(dataset, checkpoint_path)
 
-    use_cervix = bool(selection.get("use_cervix", False))
+    require_no_segmentation(selection.get("use_cervix", False))
     quality_method = DINOv2TCNMethod.from_checkpoint(
         run_dir / "best_quality_tcn.pt", device=device
     )
-    roi_method = ROIMethod(
-        extra_features=len(MASK_STATISTICS) if use_cervix else 0,
-        device=device,
-    )
+    roi_method = ROIMethod(device=device)
     roi_method.load(run_dir / "best_roi.pt")
     seq_path = run_dir / "best_quality_seq.pt"
     seq_gated_path = run_dir / "best_quality_seq_gated.pt"
@@ -79,7 +76,6 @@ def run(dataset_config: dict, checkpoint_path: Path, *, final_test: bool = False
         seq_method=seq_method,
         seq_gated_method=seq_gated_method,
         t0_method=t0_method,
-        use_cervix=use_cervix,
         device=device,
         num_workers=num_workers,
     )

@@ -16,8 +16,7 @@ model's fixed source, with that source's validation-tuned threshold:
 - `quality_tcn`: blurry, reflections, blood, and occlusion, from a temporal
   CNN over frozen DINOv2 ViT-S/14 class tokens of the centre square of each
   photo;
-- `roi_branch`: ROI, from a finetuned DINOv2 over the whole letterboxed photo
-  and the frozen cervix U-Net's mask statistics;
+- `roi_branch`: ROI, from a finetuned DINOv2 over the whole letterboxed photo;
 - `t0_loc`: the t0 frame, from a temporal CNN over the same features as
   `quality_tcn`;
 - `t0_event`: whether t0 is in the recording at all.
@@ -28,18 +27,17 @@ CSV alone.
 ## Export the models
 
 The models are not committed. Create them from the run's checkpoints, from the
-repository root. The cervix U-Net weights must be at
-`results/models/cervix_segmentation/resnet34_best_model.pth`.
+repository root. Runs fitted before `dinov2_final` stopped using the cervix
+segmentation are rejected; fit a new run.
 
 ```bash
-pip install torch torchvision timm onnx onnxruntime onnxscript segmentation-models-pytorch
+pip install torch torchvision timm onnx onnxruntime onnxscript
 python webapp/export_models.py --run results/JOB/experiments/dinov2_final/TIMESTAMP
 ```
 
 This writes to `webapp/models/`: `dinov2.onnx` (44 MB, shared by every
-source), `segmenter.onnx` (the U-Net, 49 MB), `cervix_features.onnx`,
-`roi.onnx` (44 MB, only when ROI comes from `roi_branch`), one small temporal
-model per selected source, and `settings.json`. Weights are stored as float16
+temporal source), `roi.onnx` (44 MB, only when ROI comes from `roi_branch`),
+one small temporal model per selected source, and `settings.json`. Weights are stored as float16
 to halve the download; computation stays float32. The script runs one short
 video through the exported models and stops if any output differs from
 PyTorch by more than 0.01 (it is about 0.003).

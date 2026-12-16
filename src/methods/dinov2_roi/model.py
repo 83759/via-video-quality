@@ -1,5 +1,7 @@
 """ROI-only DINOv2 ViT-S/14 classifier with a chosen number of trainable blocks."""
 
+from typing import Optional
+
 import torch
 from PIL import Image
 from torch import nn
@@ -79,9 +81,10 @@ class ROIViT(nn.Module):
         self.register_buffer("mean", torch.tensor(IMAGENET_MEAN).view(1, 3, 1, 1))
         self.register_buffer("std", torch.tensor(IMAGENET_STD).view(1, 3, 1, 1))
 
-    def forward(self, images: torch.Tensor, extra: torch.Tensor) -> torch.Tensor:
+    def forward(self, images: torch.Tensor, extra: Optional[torch.Tensor] = None) -> torch.Tensor:
         pixels = (images.float() / 255 - self.mean) / self.std
         tokens = self.backbone.forward_features(pixels)
         class_token = tokens[:, 0]
         patch_mean = tokens[:, self.backbone.num_prefix_tokens :].mean(dim=1)
-        return self.head(torch.cat([class_token, patch_mean, extra], dim=1))
+        parts = [class_token, patch_mean] if extra is None else [class_token, patch_mean, extra]
+        return self.head(torch.cat(parts, dim=1))

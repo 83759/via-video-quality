@@ -246,6 +246,10 @@ class DINOv2FinalExperimentTests(unittest.TestCase):
 
     def test_experiment_runs_validation_and_restores_for_final_test(self):
         config = {"root": str(self.root)}
+        # The run must ignore the cervix U-Net even when its weights exist.
+        weights = self.root / "results/models/cervix_segmentation/resnet34_best_model.pth"
+        weights.parent.mkdir(parents=True)
+        weights.write_bytes(b"not loaded")
         with contextlib.redirect_stdout(io.StringIO()), patch.multiple(
             experiment,
             DINOv2Encoder=fixture_encoder(384),
@@ -291,6 +295,10 @@ class DINOv2FinalExperimentTests(unittest.TestCase):
             self.assertIn("quality_tcn", selection["validation"])
             self.assertNotIn("cervix_tcn", selection["validation"])
             self.assertFalse((run_dir / "best_cervix_tcn.pt").exists())
+            self.assertNotIn("use_cervix", selection)
+            settings = json.loads((run_dir / "settings.json").read_text())
+            self.assertNotIn("use_cervix_segmentation", settings)
+            self.assertFalse((self.root / "results/features/dinov2_cervix").exists())
 
             with self.assertRaises(ValueError):
                 evaluate.run(config, run_dir / "best_roi.pt")
@@ -300,6 +308,13 @@ class DINOv2FinalExperimentTests(unittest.TestCase):
                 checkpoint_path=run_dir / "best_roi.pt",
                 final_test=False,
             )
+
+            # Runs fitted with the cervix segmentation cannot be restored.
+            (run_dir / "selection.json").write_text(
+                json.dumps({**selection, "use_cervix": True})
+            )
+            with self.assertRaisesRegex(ValueError, "cervix segmentation"):
+                evaluate.run(config, run_dir / "best_roi.pt", final_test=True)
 
         self.assertEqual(result.predictions.shape[1], len(TARGET_NAMES))
         self.assertIsNotNone(resumed.t0_metrics)

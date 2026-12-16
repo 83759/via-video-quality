@@ -123,10 +123,11 @@ and cache settings on the method pipeline, not on `testing.test`.
   restores the run without retraining.
 - `dinov2_final` takes blur, reflections, blood, and occlusion from a temporal
   CNN over frozen DINOv2 features (`quality_tcn`), ROI from a finetuned DINOv2
-  reading the whole letterboxed frame and the frozen cervix U-Net's mask
-  statistics (`roi_branch`), and t0 and whether t0 is visible from two t0
-  temporal CNNs. These fixed sources are `FINAL_LABEL_SOURCES`; other
-  candidates are scored on validation only as diagnostics.
+  reading the whole letterboxed frame (`roi_branch`), and t0 and whether t0 is
+  visible from two t0 temporal CNNs. It does not use the cervix segmentation;
+  runs fitted with it cannot be restored or exported. These fixed sources are
+  `FINAL_LABEL_SOURCES`; other candidates are scored on validation only as
+  diagnostics.
   `dinov2_final_evaluate --checkpoint RUN/best_roi.pt --final-test` restores
   the run without retraining.
 - All experiments use `src/testing/pipeline.py`. Optional event reports in
