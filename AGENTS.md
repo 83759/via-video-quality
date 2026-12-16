@@ -21,11 +21,13 @@ and preserve the separation between architectures, experiments, and evaluation.
 | `src/data.py` | Canonical frame and video annotations, t0 labels, and shared train/test assignments. |
 | `src/methods/video_tcn/data.py` | Adapt canonical video records to cached feature tensors and padded batches. No annotation loading or split selection. |
 | `src/configuration.py` | Load dataset paths from `config.json`. Model and experiment parameters belong in Python code. |
+| `src/predict_video.py` | Standalone script running a downloaded model release (`models/<tag>/`, from `scripts/download_models.sh`) on one video, frame folder, or ZIP with ONNX Runtime, reproducing the app's predictions. No training or evaluation. |
 | `src/main.py` | Thin CLI dispatcher. Register runnable experiments in `EXPERIMENTS`; keep their implementation in `src/experiments/`. |
-| `webapp/` | Phone web app that records 120 photos at 1 fps and runs an exported `dinov2_final` run on the device, taking each output from the final model's fixed sources (`FINAL_LABEL_SOURCES` in `src/experiments/dinov2_final/experiment.py`). `export_models.py` writes the ONNX models to `webapp/models/` and checks them against PyTorch. No training or evaluation. |
+| `webapp/` | Phone web app that records 120 photos at 1 fps and runs an exported `dinov2_final` run on the device, taking each output from the final model's fixed sources (`FINAL_LABEL_SOURCES` in `src/experiments/dinov2_final/experiment.py`). `export_models.py` writes the ONNX models to `webapp/models/` and checks them against PyTorch; `scripts/download_models.sh --app` copies a release there. No training or evaluation. |
 | `scripts/`, `slurm/`, `mise.toml` | Cluster submission, monitoring, downloads, and resource requests. |
 | `tests/` | Automated checks of method behavior, splits, training, and evaluation. |
 | `results/experiments/<name>/<timestamp>/` | Generated checkpoints, settings, split assignments, histories, and evaluation outputs. |
+| `models/<tag>/` | Model releases downloaded by `scripts/download_models.sh` (not committed). Not for experiment outputs. |
 
 Methods must not import experiments or testing. Experiments connect methods,
 data, and testing. Keep reusable method mechanics separate from experiment
@@ -178,7 +180,8 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 ```
 
 If `mise` is available, `mise submit --experiment branched_cnn` and
-`mise resume JOB_ID` are optional shortcuts. `mise cancel JOB_ID --env .env.izar`
+`mise resume JOB_ID` are optional shortcuts. `mise download-models` runs
+`scripts/download_models.sh`. `mise cancel JOB_ID --env .env.izar`
 cancels a job on the cluster selected by the env file. Cancellation uses remote
 `scancel`; use resume afterward to download partial results. The submission script forwards
 arguments after `--` to Python. Slurm resource options belong in the batch files

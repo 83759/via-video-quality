@@ -24,10 +24,32 @@ model's fixed source, with that source's validation-tuned threshold:
 Photos and results can be saved as a ZIP (photos plus `results.csv`) or as the
 CSV alone.
 
+## Get the models
+
+The models are not committed. Download the released ones (release
+`via-video-quality-v1` of this repository, exported from the run in
+`settings.json`) with the [GitHub CLI](https://cli.github.com), from the
+repository root:
+
+```bash
+scripts/download_models.sh                        # into models/via-video-quality-v1/
+scripts/download_models.sh --app                  # also copy into webapp/models/
+scripts/download_models.sh --run                  # also the PyTorch run, into results/
+scripts/download_models.sh via-video-quality-v2   # another release, into models/via-video-quality-v2/
+```
+
+Without `--app`, `webapp/models/` is left alone; `src/predict_video.py` reads
+`models/via-video-quality-v1/`. With [mise](https://mise.jdx.dev),
+`mise download-models` runs the same script and takes the same arguments.
+
+To publish newly exported models, create a release with the `.onnx` files and
+`settings.json`, plus `dinov2_final_run.tar.gz` holding the run's `best_*.pt`,
+`selection.json`, `settings.json`, and `splits.csv` under their `results/`
+path.
+
 ## Export the models
 
-The models are not committed. Create them from the run's checkpoints, from the
-repository root. Runs fitted before `dinov2_final` stopped using the cervix
+Or create them from a run's checkpoints, from the repository root. Runs fitted before `dinov2_final` stopped using the cervix
 segmentation are rejected; fit a new run.
 
 ```bash
@@ -64,16 +86,14 @@ task runs; photos never leave the phone. Stop it with Ctrl-C.
 
 **Hosted.** Copy the `webapp/` folder, including `models/`, to any static
 HTTPS host (for example GitHub Pages). Open the address in Chrome and choose
-*Add to Home screen*. The models (about 140 MB) download once; after that the
+*Add to Home screen*. The models (about 90 MB) download once; after that the
 app works offline.
 
 ## How it runs
 
 - `capture.js` takes the photos. `model.js` prepares each photo like the
   Python pipeline (the centre square at 224 x 224 for DINOv2; the whole photo
-  turned upright at 384 x 384 for the U-Net, and that image downsized to
-  224 x 224 for DINOv2; the whole photo with black bars at 224 x 224 for
-  `roi_branch`) and runs the models with
+  with black bars at 224 x 224 for `roi_branch`) and runs the models with
   [ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/).
 - It uses the phone's GPU through WebGPU when Chrome supports it, otherwise
   the CPU with up to four threads. Add `?backend=wasm` to the address to force
@@ -89,3 +109,17 @@ t0 is the most likely frame according to the selected t0 source. That model
 always names a frame, because its training excluded videos without a visible
 t0, so the app also shows `t0_event`'s decision on whether the application is
 in the recording.
+
+## Run the models on a computer
+
+`src/predict_video.py` runs a release's ONNX models (by default
+`models/via-video-quality-v1/`, from `scripts/download_models.sh`) without the
+app or PyTorch, on a video file (one frame per second, like the app's
+photos), a folder of frames, or a ZIP saved by the app. It prints t0 and the
+flagged frames and can write the app's `results.csv` columns:
+
+```bash
+pip install onnxruntime numpy Pillow opencv-python-headless
+python src/predict_video.py exam.mp4 --output results.csv
+python src/predict_video.py exam.mp4 --models models/via-video-quality-v2
+```

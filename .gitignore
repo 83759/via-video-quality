@@ -248,3 +248,6 @@ datasets/
 
 # Exported phone models (regenerate with webapp/export_models.py)
 webapp/models/*.onnx
+
+# Model releases (download with scripts/download_models.sh)
+/models/
