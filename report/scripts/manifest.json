@@ -1,0 +1,160 @@
+{
+  "base": "../../results",
+  "bootstrap": [
+    "holdout",
+    "test"
+  ],
+  "thresholds_from": {
+    "test": "holdout"
+  },
+  "splits": {
+    "holdout": {
+      "dinov2_tcn": {
+        "pred": "3277226/experiments/dinov2_final/20261205T211730316365Z/candidates/quality_tcn/predictions.csv",
+        "t0": "3277226/experiments/dinov2_final/20261205T211730316365Z/candidates/quality_tcn/t0_predictions.csv"
+      },
+      "final": {
+        "pred": "3277226/experiments/dinov2_final/20261205T211730316365Z/validation/predictions.csv",
+        "t0": "3277226/experiments/dinov2_final/20261205T211730316365Z/validation/t0_predictions.csv",
+        "presence": "3277226/experiments/dinov2_final/20261205T211730316365Z/validation/t0_predictions.csv"
+      },
+      "resnet_tcn": {
+        "pred": "3293559/experiments/model_comparison/20261216T170305618160Z/holdout/resnet_tcn/predictions.csv",
+        "t0": "3293559/experiments/model_comparison/20261216T170305618160Z/holdout/resnet_tcn/t0_predictions.csv"
+      },
+      "simple_cnn": {
+        "pred": "3293561/experiments/model_comparison/20261216T170419625675Z/holdout/simple_cnn/predictions.csv"
+      },
+      "branched_cnn": {
+        "pred": "3293561/experiments/model_comparison/20261216T170419625675Z/holdout/branched_cnn/predictions.csv"
+      }
+    },
+    "test": {
+      "final": {
+        "pred": "3277226/experiments/dinov2_final/20261205T211730316365Z/test/predictions.csv",
+        "t0": "3277226/experiments/dinov2_final/20261205T211730316365Z/test/t0_predictions.csv",
+        "presence": "3277226/experiments/dinov2_final/20261205T211730316365Z/test/t0_predictions.csv"
+      }
+    },
+    "fold1": {
+      "resnet_tcn": {
+        "pred": "3293559/experiments/model_comparison/20261216T170305618160Z/fold1/resnet_tcn/predictions.csv",
+        "t0": "3293559/experiments/model_comparison/20261216T170305618160Z/fold1/resnet_tcn/t0_predictions.csv"
+      },
+      "dinov2_tcn": {
+        "pred": "3293559/experiments/model_comparison/20261216T170305618160Z/fold1/final_cv_reinfer/quality_tcn/predictions.csv",
+        "t0": "3293559/experiments/model_comparison/20261216T170305618160Z/fold1/final_cv_reinfer/quality_tcn/t0_predictions.csv"
+      },
+      "final": {
+        "pred": "3293559/experiments/model_comparison/20261216T170305618160Z/fold1/final_cv_reinfer/quality_tcn/predictions.csv",
+        "replace": {
+          "roi": "3293559/experiments/model_comparison/20261216T170305618160Z/fold1/final_cv_reinfer/roi_branch/predictions.csv"
+        },
+        "t0": "3293559/experiments/model_comparison/20261216T170305618160Z/fold1/final_cv_reinfer/t0_loc/t0_predictions.csv",
+        "presence": "3293559/experiments/model_comparison/20261216T170305618160Z/fold1/final_cv_reinfer/t0_event/t0_predictions.csv"
+      },
+      "simple_cnn": {
+        "pred": "3293561/experiments/model_comparison/20261216T170419625675Z/fold1/simple_cnn/predictions.csv"
+      },
+      "branched_cnn": {
+        "pred": "3293561/experiments/model_comparison/20261216T170419625675Z/fold1/branched_cnn/predictions.csv"
+      }
+    },
+    "fold2": {
+      "resnet_tcn": {
+        "pred": "3293559/experiments/model_comparison/20261216T170305618160Z/fold2/resnet_tcn/predictions.csv",
+        "t0": "3293559/experiments/model_comparison/20261216T170305618160Z/fold2/resnet_tcn/t0_predictions.csv"
+      },
+      "dinov2_tcn": {
+        "pred": "3293559/experiments/model_comparison/20261216T170305618160Z/fold2/final_cv_reinfer/quality_tcn/predictions.csv",
+        "t0": "3293559/experiments/model_comparison/20261216T170305618160Z/fold2/final_cv_reinfer/quality_tcn/t0_predictions.csv"
+      },
+      "final": {
+        "pred": "3293559/experiments/model_comparison/20261216T170305618160Z/fold2/final_cv_reinfer/quality_tcn/predictions.csv",
+        "replace": {
+          "roi": "3293559/experiments/model_comparison/20261216T170305618160Z/fold2/final_cv_reinfer/roi_branch/predictions.csv"
+        },
+        "t0": "3293559/experiments/model_comparison/20261216T170305618160Z/fold2/final_cv_reinfer/t0_loc/t0_predictions.csv",
+        "presence": "3293559/experiments/model_comparison/20261216T170305618160Z/fold2/final_cv_reinfer/t0_event/t0_predictions.csv"
+      },
+      "simple_cnn": {
+        "pred": "3293561/experiments/model_comparison/20261216T170419625675Z/fold2/simple_cnn/predictions.csv"
+      },
+      "branched_cnn": {
+        "pred": "3293561/experiments/model_comparison/20261216T170419625675Z/fold2/branched_cnn/predictions.csv"
+      }
+    },
+    "fold3": {
+      "resnet_tcn": {
+        "pred": "3293559/experiments/model_comparison/20261216T170305618160Z/fold3/resnet_tcn/predictions.csv",
+        "t0": "3293559/experiments/model_comparison/20261216T170305618160Z/fold3/resnet_tcn/t0_predictions.csv"
+      },
+      "dinov2_tcn": {
+        "pred": "3293559/experiments/model_comparison/20261216T170305618160Z/fold3/final_cv_reinfer/quality_tcn/predictions.csv",
+        "t0": "3293559/experiments/model_comparison/20261216T170305618160Z/fold3/final_cv_reinfer/quality_tcn/t0_predictions.csv"
+      },
+      "final": {
+        "pred": "3293559/experiments/model_comparison/20261216T170305618160Z/fold3/final_cv_reinfer/quality_tcn/predictions.csv",
+        "replace": {
+          "roi": "3293559/experiments/model_comparison/20261216T170305618160Z/fold3/final_cv_reinfer/roi_branch/predictions.csv"
+        },
+        "t0": "3293559/experiments/model_comparison/20261216T170305618160Z/fold3/final_cv_reinfer/t0_loc/t0_predictions.csv",
+        "presence": "3293559/experiments/model_comparison/20261216T170305618160Z/fold3/final_cv_reinfer/t0_event/t0_predictions.csv"
+      },
+      "simple_cnn": {
+        "pred": "3293561/experiments/model_comparison/20261216T170419625675Z/fold3/simple_cnn/predictions.csv"
+      },
+      "branched_cnn": {
+        "pred": "3293561/experiments/model_comparison/20261216T170419625675Z/fold3/branched_cnn/predictions.csv"
+      }
+    },
+    "fold4": {
+      "resnet_tcn": {
+        "pred": "3293559/experiments/model_comparison/20261216T170305618160Z/fold4/resnet_tcn/predictions.csv",
+        "t0": "3293559/experiments/model_comparison/20261216T170305618160Z/fold4/resnet_tcn/t0_predictions.csv"
+      },
+      "dinov2_tcn": {
+        "pred": "3293559/experiments/model_comparison/20261216T170305618160Z/fold4/final_cv_reinfer/quality_tcn/predictions.csv",
+        "t0": "3293559/experiments/model_comparison/20261216T170305618160Z/fold4/final_cv_reinfer/quality_tcn/t0_predictions.csv"
+      },
+      "final": {
+        "pred": "3293559/experiments/model_comparison/20261216T170305618160Z/fold4/final_cv_reinfer/quality_tcn/predictions.csv",
+        "replace": {
+          "roi": "3293559/experiments/model_comparison/20261216T170305618160Z/fold4/final_cv_reinfer/roi_branch/predictions.csv"
+        },
+        "t0": "3293559/experiments/model_comparison/20261216T170305618160Z/fold4/final_cv_reinfer/t0_loc/t0_predictions.csv",
+        "presence": "3293559/experiments/model_comparison/20261216T170305618160Z/fold4/final_cv_reinfer/t0_event/t0_predictions.csv"
+      },
+      "simple_cnn": {
+        "pred": "3293561/experiments/model_comparison/20261216T170419625675Z/fold4/simple_cnn/predictions.csv"
+      },
+      "branched_cnn": {
+        "pred": "3293561/experiments/model_comparison/20261216T170419625675Z/fold4/branched_cnn/predictions.csv"
+      }
+    },
+    "fold5": {
+      "resnet_tcn": {
+        "pred": "3293559/experiments/model_comparison/20261216T170305618160Z/fold5/resnet_tcn/predictions.csv",
+        "t0": "3293559/experiments/model_comparison/20261216T170305618160Z/fold5/resnet_tcn/t0_predictions.csv"
+      },
+      "dinov2_tcn": {
+        "pred": "3293559/experiments/model_comparison/20261216T170305618160Z/fold5/final_cv_reinfer/quality_tcn/predictions.csv",
+        "t0": "3293559/experiments/model_comparison/20261216T170305618160Z/fold5/final_cv_reinfer/quality_tcn/t0_predictions.csv"
+      },
+      "final": {
+        "pred": "3293559/experiments/model_comparison/20261216T170305618160Z/fold5/final_cv_reinfer/quality_tcn/predictions.csv",
+        "replace": {
+          "roi": "3293559/experiments/model_comparison/20261216T170305618160Z/fold5/final_cv_reinfer/roi_branch/predictions.csv"
+        },
+        "t0": "3293559/experiments/model_comparison/20261216T170305618160Z/fold5/final_cv_reinfer/t0_loc/t0_predictions.csv",
+        "presence": "3293559/experiments/model_comparison/20261216T170305618160Z/fold5/final_cv_reinfer/t0_event/t0_predictions.csv"
+      },
+      "simple_cnn": {
+        "pred": "3293561/experiments/model_comparison/20261216T170419625675Z/fold5/simple_cnn/predictions.csv"
+      },
+      "branched_cnn": {
+        "pred": "3293561/experiments/model_comparison/20261216T170419625675Z/fold5/branched_cnn/predictions.csv"
+      }
+    }
+  }
+}

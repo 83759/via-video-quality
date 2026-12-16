@@ -1,0 +1,12 @@
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Validation $\Delta$ ($p$)} & \multicolumn{2}{c}{CV $\Delta$ ($p$)} \\
+Step & AUC & AP & AUC & AP \\
+\midrule
+Simple $\to$ Branched CNN & +0.035 (0.30) & +0.089 (0.12) & +0.016 (0.44) & +0.029 (0.29) \\
+Branched CNN $\to$ ResNet+TCN & +0.000 (0.84) & -0.049 (0.70) & +0.040 (0.13) & +0.050 (0.12) \\
+ResNet $\to$ DINOv2 features & +0.004 (0.99) & +0.050 (0.62) & -0.011 (0.67) & +0.025 (0.13) \\
++ ROI branch & +0.003 (0.001) & +0.069 ($<$0.001) & +0.022 (0.08) & +0.050 (0.004) \\
+Simple CNN $\to$ final & +0.042 (0.39) & +0.159 (0.03) & +0.066 (0.02) & +0.155 (0.001) \\
+\bottomrule
+\end{tabular}

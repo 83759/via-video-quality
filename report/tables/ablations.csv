@@ -1,6 +1,0 @@
-factor,contrast,endpoint,control,variant,status,evidence,split_hash,seed,threshold_policy
-ROI branch,Off / on,ROI F1,TODO,TODO,pending,TODO,TODO,TODO,TODO
-ROI augmentation,Standard / rich,ROI F1,TODO,TODO,pending,TODO,TODO,TODO,TODO
-Segmentation,Off / on,ROI F1,TODO,TODO,pending,TODO,TODO,TODO,TODO
-Timing kernel,Matched kernel sizes,t0 MAE,TODO,TODO,pending,TODO,TODO,TODO,TODO
-Timing loss,Matched loss weights,t0 MAE,TODO,TODO,pending,TODO,TODO,TODO,TODO

@@ -1,0 +1,19 @@
+\begin{table}[h]
+\caption{Settings. Brackets give the candidates tried on the validation videos; the selected value is in bold.}
+\label{tab:config}
+\centering\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{0.24\columnwidth}p{0.70\columnwidth}@{}}
+\toprule
+Part & Settings \\
+\midrule
+Simple CNN & $224{\times}224$ resized frame, pixels in $[0,1]$, no augmentation; conv 32, conv 64, dense 128, dropout 0.5; Adam lr $10^{-3}$, weight decay $10^{-4}$, batch 64 frames, 5 epochs, best validation epoch kept. \\
+Branched CNN & Same input and optimizer; shared conv 32, then per label conv 64 and linear head; 20 epochs. \\
+ResNet-18 + TCN & Frozen torchvision ResNet-18 (ImageNet), resize 256, center crop 224, 512-D features; same TCN and training as the quality TCN. \\
+DINOv2 features & Frozen timm \texttt{vit\_small\_patch14\_}\allowbreak\texttt{dinov2.lvd142m}; bicubic resize to 224, center crop 224, ImageNet normalization; 384-D class token. \\
+Quality TCN & $k{=}3$ (receptive field 255 frames); loss: weighted BCE $+\,0.3\times t_0$ cross-entropy; [\textbf{lr $10^{-3}$, dropout 0.3} / lr $5{\times}10^{-4}$, dropout 0.5] $\times$ [\textbf{no feature noise} / Gaussian noise 0.02 and frame dropout 0.05]. \\
+ROI branch & Letterbox $224{\times}224$; last 4 of 12 blocks and final norm trained; head on [class token, mean patch token] $768{\to}256{\to}1$, dropout 0.2; AdamW lr $10^{-5}$ (backbone) / $10^{-3}$ (head), weight decay 0.05, batch 64 frames, $\le$15 epochs, patience 6; mirror averaging at inference; augmentation [standard / \textbf{rich}]: flips ($p{=}0.5$), rotation $\pm$15/20$^\circ$, translation 5/8\%, scale 0.9--1.1 / 0.85--1.15, shear 0/5$^\circ$, colour jitter, autocontrast 0/0.25. \\
+$t_0$ TCN & $k{=}5$ (receptive field 509 frames); loss: $t_0$ cross-entropy $+\,0.5\times$ smooth-$L_1$ on the expected frame $+\,w_q\times$ quality BCE, $w_q\in[\textbf{0.25} / 0]$; selected by validation MAE. \\
+Presence TCN & As $t_0$ TCN with $w_q{=}0.25$, plus an MLP $130{\to}64{\to}1$ on [mean and max of TCN features, $t_0$ peak margin, $t_0$ entropy]; presence BCE weight [0.5 / \textbf{0.3}]; visible-$t_0$ videos shifted by 0--4 frames; selected by validation presence accuracy. \\
+\bottomrule
+\end{tabular}
+\end{table}

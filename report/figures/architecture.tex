@@ -1,0 +1,42 @@
+% Final model. Grey = frozen, blue = trained, orange = ROI branch (partly fine-tuned).
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[
+  font=\sffamily\footnotesize,
+  box/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, minimum height=0.8cm},
+  frozen/.style={box, draw=black!55, fill=black!7},
+  trained/.style={box, draw=paperblue, fill=paperblue!10},
+  roi/.style={box, draw=paperorange, fill=paperorange!12},
+  outtext/.style={align=left, inner sep=1pt},
+  link/.style={-{Latex[length=1.6mm]}, line width=0.6pt},
+]
+\node[box, text width=1.25cm] (in) at (0,0) {120 frames\\(1 per s)};
+
+\node[frozen, text width=2.0cm] (dino) at (2.55,0.95) {DINOv2 ViT-S/14\\center crop\\384-D per frame};
+\node[roi, text width=2.0cm] (roivit) at (2.55,-1.35) {DINOv2 ViT-S/14\\whole frame\\last 4 blocks tuned};
+
+\node[trained, text width=1.75cm] (q) at (5.35,1.9) {Quality TCN\\($k{=}3$)};
+\node[trained, text width=1.75cm] (loc) at (5.35,0.95) {$t_0$ TCN\\($k{=}5$)};
+\node[trained, text width=1.75cm] (ev) at (5.35,0.0) {Presence TCN\\($k{=}5$)};
+\node[roi, text width=1.75cm] (mlp) at (5.35,-1.35) {Frame MLP\\+ mirror avg.};
+
+\node[outtext, anchor=west] (o1) at (6.45,1.9) {blur, reflections,\\blood, occlusion\\(per frame)};
+\node[outtext, anchor=west] (o2) at (6.45,0.95) {$\hat t_0$ (frame)};
+\node[outtext, anchor=west] (o3) at (6.45,0.0) {$t_0$ visible?\\(per video)};
+\node[outtext, anchor=west] (o4) at (6.45,-1.35) {ROI absent\\(per frame)};
+
+\draw[link] (in.east) -- ++(0.25,0) |- (dino.west);
+\draw[link] (in.east) -- ++(0.25,0) |- (roivit.west);
+\draw[link] (dino.east) -- ++(0.2,0) |- (q.west);
+\draw[link] (dino.east) -- (loc.west);
+\draw[link] (dino.east) -- ++(0.2,0) |- (ev.west);
+\draw[link] (roivit.east) -- (mlp.west);
+\draw[link] (q.east) -- (o1.west);
+\draw[link] (loc.east) -- (o2.west);
+\draw[link] (ev.east) -- (o3.west);
+\draw[link] (mlp.east) -- (o4.west);
+
+\node[frozen, minimum height=0.3cm, inner sep=1.5pt] (l1) at (0.6,-2.45) {frozen};
+\node[trained, minimum height=0.3cm, inner sep=1.5pt, anchor=west] (l2) at ([xshift=4pt]l1.east) {trained};
+\node[roi, minimum height=0.3cm, inner sep=1.5pt, anchor=west] at ([xshift=4pt]l2.east) {ROI branch (fine-tuned)};
+\end{tikzpicture}%
+}

@@ -1,27 +1,109 @@
-\section{DINOv2-based approaches}
+\section{Data and Methods}
 
-\begin{figure*}[t]
+\subsection{Dataset}
+The dataset has 300 VIA videos from a screening programme in Cameroon, recorded with a smartphone on a tripod.
+Each video has 120 frames taken one second apart (one video lacks its first nine images).
+Each frame has five binary labels: \emph{blurry}, \emph{ROI absent} (the cervix is not in view), \emph{reflections}, \emph{blood} and \emph{occlusion}.
+A frame can have several labels.
+Each video also has a $t_0$ label: the frame where acetic acid is applied.
+It is visible in 95 videos, almost always at the start (median frame 2, latest frame 15).
+In the other 205 videos the annotation is ``not visible'' or blank; we treat both as \emph{not visible}.
+
+Table~\ref{tab:data} shows the splits.
+Defects are rare and grouped in few videos.
+For example, one validation video holds 120 of the 190 ROI-absent validation frames, and blood appears in only six validation videos.
+Results on rare labels therefore depend on very few videos.
+
+\begin{table}[t]
+\caption{Splits. Cells give the percentage of positive frames and, in parentheses, the number of videos with at least one positive frame.}
+\label{tab:data}
+\centering\footnotesize\setlength{\tabcolsep}{3pt}
+\resizebox{\columnwidth}{!}{\input{tables/dataset}}
+\end{table}
+
+\subsection{Final model}
+Fig.~\ref{fig:arch} shows the final model.
+The input is the 120 frames of one video.
+The outputs are a score per frame for each defect, a $t_0$ visibility score per video, and a $t_0$ frame.
+
+\begin{figure}[t]
 \centering
-\input{figures/final_architecture}
-\caption{Fresh \texttt{dinov2\_final} execution path. Dashed: optional cervix
-candidate, requiring external weights; its mask statistics also augment ROI.
-Selection copies scores and saved decisions without averaging sources. Presence comes
-from the event head and does not gate localization. No overall clinical
-usability score is implemented; reused sequential stages are not depicted.}
-\label{fig:architecture}
-\end{figure*}
+\input{figures/architecture}
+\caption{Final model. Three TCNs share frozen DINOv2 features of the center crop. A separate DINOv2, partly fine-tuned on the whole frame, predicts ROI absence.}
+\label{fig:arch}
+\end{figure}
 
-\subsection{Features and temporal context}
-Frozen DINOv2 ViT-S/14 features~\cite{oquab2023} feed temporal convolutions
-inspired by sequence modeling~\cite{bai2018}. ResNet18~\cite{he2015} and frame
-CNNs provide comparison recipes.
-% TODO(Habib): Confirm preprocessing, dimensions, temporal settings and selected checkpoint.
+\textbf{Frame features (DINOv2).}
+We have only 204 training videos, so we reuse pretrained features.
+We use DINOv2~\cite{oquab2024}, a vision transformer (ViT)~\cite{dosovitskiy2021} pretrained without labels on 142 million images, following DINO~\cite{caron2021}.
+We use the small version (ViT-S/14) from timm~\cite{wightman2019}.
+Each frame is resized and center-cropped to $224{\times}224$ pixels.
+The network is frozen and returns its class token, a 384-dimensional vector that summarizes the frame.
+A video becomes a sequence of 120 such vectors.
 
-\subsection{ROI adaptation and final routing}
-The dedicated ROI branch preserves whole frames and partially finetunes DINOv2.
-Optional U-Net features~\cite{ronneberger2015} supplement, rather than replace,
-ROI annotations. The selector copies eligible sources' scores/decisions; the
-ROI source internally averages original/mirrored predictions. Event presence
-is separate from localization and does not gate the returned location.
-% TODO(Habib): Describe the actual selected branches, augmentation and segmentation configuration.
-% TODO(Habib): Update the editable diagram against the final run's selection.json.
+\textbf{Temporal convolutional network (TCN).}
+A defect usually lasts several seconds, so neighbouring frames help to classify a frame.
+A TCN~\cite{lea2017,bai2018} is a convolutional network that slides along time instead of across the image.
+Each layer mixes the vector of a frame with the vectors of nearby frames.
+We stack seven residual layers with kernel size $k{=}3$ and dilations $1,2,4,\dots,64$: each layer looks twice as far as the previous one.
+After seven layers each frame sees $\pm127$ frames, so the whole video.
+The convolutions are centered, so a frame uses both past and future frames; this suits offline review.
+The \emph{quality TCN} has width 64 and outputs a score per frame for blur, reflections, blood and occlusion.
+
+\textbf{ROI branch.}
+ROI absence is a question about the whole field of view, but the center crop removes the image borders.
+We therefore use a second DINOv2 on the whole frame, padded with black borders to $224{\times}224$.
+Its last four of twelve transformer blocks are fine-tuned.
+A small network reads the class token and the mean of the patch tokens and outputs one score per frame.
+At inference we average the scores of the frame and its mirror image.
+
+\textbf{$t_0$ heads.}
+Two TCNs with kernel size 5 read the same DINOv2 features.
+The \emph{$t_0$ TCN} outputs a probability for each frame; the predicted $t_0$ is the most likely frame.
+It always returns a frame, even when the acid application is not in the video.
+The \emph{presence TCN} therefore outputs one score per video: is $t_0$ visible?
+It pools the TCN features over time and adds the peak and the entropy of its own $t_0$ distribution.
+
+\subsection{Baselines}
+We compare four simpler models on the same videos.
+\emph{Simple CNN}: two convolution blocks and two dense layers, trained from scratch on single frames (151k parameters)~\cite{lecun1998}.
+\emph{Branched CNN}: one shared convolution block and one small convolution branch per label, from scratch (94k parameters).
+\emph{ResNet-18 + TCN}: frozen ResNet-18~\cite{he2016} features pretrained on ImageNet~\cite{deng2009} (512 dimensions) with the same quality TCN.
+\emph{DINOv2 + TCN}: the quality TCN alone, which also predicts ROI absence and $t_0$.
+Each step adds one idea: per-label heads, pretrained features with time context, better features, and finally the ROI branch and the $t_0$ heads.
+
+\subsection{Training}
+All binary outputs use binary cross-entropy.
+Defects are rare, so positive frames get the weight $(N_{\text{neg}}/N_{\text{pos}})^{1/2}$, computed on the training frames.
+The $t_0$ TCN uses a cross-entropy over frame positions plus a smooth-$L_1$ loss on the expected position; videos without visible $t_0$ do not enter these terms.
+The presence TCN adds a weighted cross-entropy on visibility.
+The quality TCN also predicts $t_0$ with a small loss weight (0.3).
+Only the ROI branch uses image augmentation (flips, small rotations, shifts and colour changes).
+The presence TCN sees visible-$t_0$ videos shifted by up to four frames.
+TCNs use Adam with up to 35 epochs; the ROI branch uses AdamW with up to 15 epochs.
+Training stops early when the validation loss stops improving, and we keep the epoch with the lowest validation loss.
+For each branch we tried two to four settings and kept the best one on validation (Appendix~\ref{app:config}).
+The two CNNs use the settings of their original scripts (5 and 20 epochs, no augmentation).
+
+\subsection{Evaluation protocol}
+\textbf{Splits.} All frames of a video stay in the same split.
+A fixed search selects 45 test videos (15\%) whose label frequencies match the whole dataset.
+The other 255 videos are split at random (seed 42) into 204 training and 51 validation videos.
+All models use exactly these 51 validation videos.
+For five-fold cross-validation (CV), the 255 development videos are split into five folds of 51 videos.
+The folds spread the videos with many ROI-absent frames and the visible-$t_0$ videos evenly.
+In every fold all models are trained again with the same settings.
+
+\textbf{Metrics.} For each label we report the area under the ROC curve (AUC) and the average precision (AP); neither needs a threshold.
+We also report F1 at the threshold that maximizes F1 on the validation videos.
+This threshold is fitted on the evaluated videos, so F1 is optimistic for every model.
+Macro scores average the five labels.
+For $t_0$ we report the mean absolute error (MAE, in frames) on videos with visible $t_0$, and the AUC of the presence score.
+
+\textbf{Uncertainty.} Frames of one video are strongly correlated.
+We therefore resample whole videos: 2000 bootstrap samples of the 51 validation videos give 95\% confidence intervals (CIs)~\cite{efron1993}.
+To compare two models we resample the same videos for both and look at the difference.
+On CV we report the mean and standard deviation over folds and a paired $t$-test over the five folds.
+
+\textbf{Test set.} Model choices use validation only.
+The test videos were scored during development, so we use them only as a final descriptive check of the final model.

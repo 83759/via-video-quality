@@ -1,0 +1,24 @@
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Model & Blur & ROI abs. & Refl. & Blood & Occl. \\
+\midrule
+\multicolumn{6}{@{}l}{\emph{ROC-AUC}} \\
+Simple CNN & 0.73 & 0.98 & 0.69 & 0.81 & 0.88 \\
+Branched CNN & 0.85 & 0.96 & 0.61 & 0.92 & 0.93 \\
+ResNet-18 + TCN & 0.76 & 0.93 & 0.75 & 0.85 & 0.99 \\
+DINOv2 + TCN & 0.81 & 0.98 & 0.66 & 0.86 & 0.99 \\
+Final model & 0.81 & 1.00 & 0.66 & 0.86 & 0.99 \\
+\multicolumn{6}{@{}l}{\emph{Average precision}} \\
+Simple CNN & 0.35 & 0.63 & 0.39 & 0.61 & 0.25 \\
+Branched CNN & 0.54 & 0.67 & 0.33 & 0.70 & 0.43 \\
+ResNet-18 + TCN & 0.51 & 0.26 & 0.50 & 0.42 & 0.74 \\
+DINOv2 + TCN & 0.44 & 0.61 & 0.30 & 0.51 & 0.82 \\
+Final model & 0.44 & 0.96 & 0.30 & 0.51 & 0.82 \\
+\multicolumn{6}{@{}l}{\emph{F1 (fitted threshold)}} \\
+Simple CNN & 0.40 & 0.82 & 0.40 & 0.63 & 0.28 \\
+Branched CNN & 0.54 & 0.82 & 0.36 & 0.69 & 0.44 \\
+ResNet-18 + TCN & 0.50 & 0.29 & 0.44 & 0.47 & 0.70 \\
+DINOv2 + TCN & 0.50 & 0.70 & 0.39 & 0.50 & 0.77 \\
+Final model & 0.50 & 0.92 & 0.39 & 0.50 & 0.77 \\
+\bottomrule
+\end{tabular}

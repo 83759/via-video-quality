@@ -1,0 +1,27 @@
+\section{Discussion}
+\textbf{What the results support.}
+The separate ROI branch is the only change with a significant gain on both evaluations.
+The other differences between the TCN models are within the noise of 51-video splits.
+We therefore do not claim that DINOv2 features beat ResNet-18 features for this task.
+The frame-level CNNs score lowest in CV.
+No single step between them and the final model is significant; only the total change is.
+
+\textbf{Why results vary.}
+Positive frames are concentrated in few videos (Table~\ref{tab:data}).
+One video can change a label's score on a whole split, as the ROI test video shows.
+Artifacts are also multifactorial: a frame can have several defects at once, and each defect has several causes (Section~I).
+Each video has a single annotator, so we cannot measure label noise.
+
+\textbf{Limitations.}
+Settings were chosen on the validation split, which is also part of the CV folds.
+F1 uses thresholds fitted on the evaluated videos, so it is optimistic.
+The test videos had been scored during development, so the test check is descriptive only.
+All videos come from one screening programme and one recording setup.
+Reflections remain weak (CV AUC 0.60--0.69 for the TCN models).
+
+\section{Conclusion}
+We predict five frame defects and the acetic-acid frame in tripod-mounted smartphone VIA videos.
+The final model combines frozen DINOv2 features, TCNs and a fine-tuned ROI branch.
+Comparing all models on the same videos with video-level uncertainty shows one robust gain: the ROI branch.
+Most other differences are smaller than the variation between splits.
+More videos and a second annotator are needed to rank models reliably.

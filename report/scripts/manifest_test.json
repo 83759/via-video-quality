@@ -1,0 +1,25 @@
+{
+  "base": "../../results",
+  "bootstrap": ["holdout", "test"],
+  "thresholds_from": {"test": "holdout"},
+  "splits": {
+    "holdout": {
+      "dinov2_tcn": {
+        "pred": "3277226/experiments/dinov2_final/20261205T211730316365Z/candidates/quality_tcn/predictions.csv",
+        "t0": "3277226/experiments/dinov2_final/20261205T211730316365Z/candidates/quality_tcn/t0_predictions.csv"
+      },
+      "final": {
+        "pred": "3277226/experiments/dinov2_final/20261205T211730316365Z/validation/predictions.csv",
+        "t0": "3277226/experiments/dinov2_final/20261205T211730316365Z/validation/t0_predictions.csv",
+        "presence": "3277226/experiments/dinov2_final/20261205T211730316365Z/validation/t0_predictions.csv"
+      }
+    },
+    "test": {
+      "final": {
+        "pred": "3277226/experiments/dinov2_final/20261205T211730316365Z/test/predictions.csv",
+        "t0": "3277226/experiments/dinov2_final/20261205T211730316365Z/test/t0_predictions.csv",
+        "presence": "3277226/experiments/dinov2_final/20261205T211730316365Z/test/t0_predictions.csv"
+      }
+    }
+  }
+}

@@ -1,0 +1,12 @@
+We built a prototype web app (\texttt{webapp/} in the repository) to run the final model on a phone.
+It takes one photo per second with the rear camera, 120 photos in total.
+It then runs the model in the browser with ONNX Runtime Web~\cite{onnxruntime} and shows, for each photo, the five defect flags, and for the video, whether $t_0$ is visible and its frame.
+Nothing is uploaded: the photos and the results stay on the phone and can be saved as a ZIP or a CSV file.
+The image models use the phone GPU through WebGPU when the browser supports it, and the CPU otherwise.
+
+The five networks are exported to ONNX with weights stored in 16-bit floats and computed in 32-bit floats.
+The export script compares the ONNX outputs with PyTorch on a short video and stops if any output differs by more than 0.01.
+The download is 88.6 MB: 43.5 MB for the shared DINOv2, 44.0 MB for the ROI branch and 1.0 MB for the three TCNs.
+It is cached after the first visit, so the app then works offline.
+The app uses an export of the same pipeline (run 3290807, with the same fixed sources).
+We did not measure the inference time on phones.

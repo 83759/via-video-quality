@@ -1,0 +1,24 @@
+\section{AI and LLM usage}
+\label{app:ai}
+We used AI assistants (Claude) for coding help, debugging, running and monitoring cluster jobs, computing the statistics from saved predictions, and drafting and editing this report.
+We checked the code, the numbers and the text, and we remain responsible for the submission.
+
+\section{Model configuration}
+\label{app:config}
+Table~\ref{tab:config} lists the settings.
+All TCNs use seven residual blocks with dilations $1,2,\dots,64$, width 64, dropout 0.3, Adam (weight decay $10^{-4}$), batches of 8 videos, at most 35 epochs and early stopping after 8 epochs without improvement.
+Binary losses weight positives by $(N_{\text{neg}}/N_{\text{pos}})^{1/2}$.
+Thresholds maximize F1 on validation.
+\input{tables/config}
+
+\section{Additional results}
+\label{app:results}
+\input{sections/appendix_results}
+
+\section{Web application}
+\label{app:webapp}
+\input{sections/appendix_webapp}
+
+\section{Reproducibility}
+\label{app:repro}
+\input{sections/appendix_repro}
