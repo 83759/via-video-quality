@@ -18,11 +18,15 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
 from scipy import stats
-from sklearn.metrics import average_precision_score, precision_recall_curve, roc_auc_score
+from sklearn.metrics import average_precision_score, roc_auc_score
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+from experiments.thresholds import select_thresholds as fit_thresholds  # noqa: E402
 
 LABELS = ("blurry", "roi", "reflections", "blood", "occlusion")
 MODELS = ("simple_cnn", "branched_cnn", "resnet_tcn", "dinov2_tcn", "final")
@@ -50,7 +54,9 @@ def read_predictions(path: Path) -> dict[tuple[str, int], np.ndarray]:
     return rows
 
 
-def load_frames(spec: dict, base: Path) -> tuple[list[tuple[str, int]], np.ndarray, np.ndarray]:
+def load_frames(
+    spec: dict, base: Path
+) -> tuple[list[tuple[str, int]], np.ndarray, np.ndarray]:
     rows = read_predictions(base / spec["pred"])
     for label, path in spec.get("replace", {}).items():
         column = LABELS.index(label)
@@ -68,22 +74,10 @@ def load_frames(spec: dict, base: Path) -> tuple[list[tuple[str, int]], np.ndarr
     return keys, data[:, 0, :].astype(int), data[:, 1, :]
 
 
-def select_thresholds(targets: np.ndarray, scores: np.ndarray, default: float = 0.5) -> np.ndarray:
-    thresholds = np.full(scores.shape[1], default)
-    for column in range(scores.shape[1]):
-        truth = targets[:, column]
-        if len(np.unique(truth)) < 2:
-            continue
-        precision, recall, candidates = precision_recall_curve(truth, scores[:, column])
-        denominator = precision[:-1] + recall[:-1]
-        f1 = np.divide(
-            2 * precision[:-1] * recall[:-1],
-            denominator,
-            out=np.zeros_like(denominator),
-            where=denominator > 0,
-        )
-        thresholds[column] = candidates[np.flatnonzero(f1 == f1.max())[-1]]
-    return thresholds
+def select_thresholds(
+    targets: np.ndarray, scores: np.ndarray, default: float = 0.5
+) -> np.ndarray:
+    return np.asarray(fit_thresholds(targets, scores, default))
 
 
 def f1_at(truth: np.ndarray, scores: np.ndarray, threshold: float) -> float:
@@ -95,28 +89,40 @@ def f1_at(truth: np.ndarray, scores: np.ndarray, threshold: float) -> float:
     return float(2 * tp / denominator) if denominator else 0.0
 
 
-def frame_metrics(targets: np.ndarray, scores: np.ndarray, thresholds: np.ndarray) -> dict:
+def frame_metrics(
+    targets: np.ndarray, scores: np.ndarray, thresholds: np.ndarray
+) -> dict:
     result: dict[str, float] = {}
     for column, label in enumerate(LABELS):
         truth, score = targets[:, column], scores[:, column]
         both = len(np.unique(truth)) == 2
         result[f"{label}_f1"] = f1_at(truth, score, thresholds[column])
-        result[f"{label}_acc"] = float(np.mean((score >= thresholds[column]) == (truth == 1)))
+        result[f"{label}_acc"] = float(
+            np.mean((score >= thresholds[column]) == (truth == 1))
+        )
         result[f"{label}_auc"] = float(roc_auc_score(truth, score)) if both else np.nan
-        result[f"{label}_ap"] = float(average_precision_score(truth, score)) if both else np.nan
+        result[f"{label}_ap"] = (
+            float(average_precision_score(truth, score)) if both else np.nan
+        )
     for metric in ("f1", "auc", "ap", "acc"):
-        result[f"macro_{metric}"] = float(np.nanmean([result[f"{l}_{metric}"] for l in LABELS]))
+        result[f"macro_{metric}"] = float(
+            np.nanmean([result[f"{label}_{metric}"] for label in LABELS])
+        )
     return result
 
 
-def read_t0(spec: dict, base: Path, presence_threshold: float | None = None) -> dict | None:
+def read_t0(
+    spec: dict, base: Path, presence_threshold: float | None = None
+) -> dict | None:
     if "t0" not in spec:
         return None
     errors, presence_truth, presence_score = [], [], []
     with (base / spec["t0"]).open(newline="") as handle:
         for row in csv.DictReader(handle):
             if row["target_frame"]:
-                errors.append(abs(int(row["predicted_frame"]) - int(row["target_frame"])))
+                errors.append(
+                    abs(int(row["predicted_frame"]) - int(row["target_frame"]))
+                )
     if "presence" in spec:
         with (base / spec["presence"]).open(newline="") as handle:
             for row in csv.DictReader(handle):
@@ -155,7 +161,11 @@ def roi_without_top_video(loaded: dict, keys) -> dict:
     counts = {case: int(targets[cases == case, roi].sum()) for case in np.unique(cases)}
     top = max(counts, key=counts.get)
     keep = cases != top
-    record = {"removed_frames": len(keys) - int(keep.sum()), "removed_positive": counts[top], "models": {}}
+    record = {
+        "removed_frames": len(keys) - int(keep.sum()),
+        "removed_positive": counts[top],
+        "models": {},
+    }
     for model, (model_targets, scores, thresholds) in loaded.items():
         truth, score = model_targets[keep, roi], scores[keep, roi]
         record["models"][model] = {
@@ -170,14 +180,19 @@ def roi_without_top_video(loaded: dict, keys) -> dict:
 def bootstrap(split: dict, keys, b: int) -> dict:
     """Video-cluster bootstrap with thresholds fixed at their split values."""
     cases = sorted({case for case, _ in keys})
-    rows_of = {case: np.array([i for i, (c, _) in enumerate(keys) if c == case]) for case in cases}
+    rows_of = {
+        case: np.array([i for i, (c, _) in enumerate(keys) if c == case])
+        for case in cases
+    }
     rng = np.random.default_rng(SEED)
     draws = {model: [] for model in split}
     for _ in range(b):
         sample = rng.choice(len(cases), size=len(cases), replace=True)
         index = np.concatenate([rows_of[cases[i]] for i in sample])
         for model, (targets, scores, thresholds) in split.items():
-            draws[model].append(frame_metrics(targets[index], scores[index], thresholds))
+            draws[model].append(
+                frame_metrics(targets[index], scores[index], thresholds)
+            )
     return draws
 
 
@@ -205,12 +220,171 @@ def write_shipped_thresholds(manifest: dict, output: dict, path: Path) -> None:
             "t0_presence_threshold": (model["t0"] or {}).get("presence_threshold"),
         }
 
-    path.write_text(json.dumps({
-        "description": "Median over the cross-validation folds of the F1-maximizing threshold "
-        "on each fold's validation videos (report/scripts/compare_models.py)",
-        **record(test),
-        "folds": {fold: record(output["splits"][fold]["models"]["final"]) for fold in folds},
-    }, indent=2) + "\n")
+    path.write_text(
+        json.dumps(
+            {
+                "description": "Median over the cross-validation folds of the F1-maximizing threshold "
+                "on each fold's validation videos (report/scripts/compare_models.py)",
+                **record(test),
+                "folds": {
+                    fold: record(output["splits"][fold]["models"]["final"])
+                    for fold in folds
+                },
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+
+
+def split_thresholds(model, targets, scores, source, previous_splits):
+    """Fit on validation or reuse the median of already scored folds."""
+    if not source:
+        return select_thresholds(targets, scores), None
+
+    names = [source] if isinstance(source, str) else source
+    fitted = [previous_splits[name]["models"][model] for name in names]
+    thresholds = np.median([record["thresholds"] for record in fitted], axis=0)
+    presence = [(record["t0"] or {}).get("presence_threshold") for record in fitted]
+    presence_threshold = None
+    if all(value is not None for value in presence):
+        presence_threshold = float(np.median(presence))
+    return thresholds, presence_threshold
+
+
+def score_split(name, models, base, *, source, previous_splits, bootstrap_draws):
+    """Align all models to the same frames before computing comparative statistics."""
+    loaded = {}
+    records = {}
+    reference_keys = None
+    for model in MODELS:
+        if model not in models:
+            continue
+        keys, targets, scores = load_frames(models[model], base)
+        if reference_keys is None:
+            reference_keys, reference_targets = keys, targets
+        elif keys != reference_keys or not np.array_equal(targets, reference_targets):
+            raise ValueError(f"{name}/{model}: frames or targets differ")
+
+        thresholds, presence = split_thresholds(
+            model, targets, scores, source, previous_splits
+        )
+        loaded[model] = (targets, scores, thresholds)
+        records[model] = {
+            "metrics": frame_metrics(targets, scores, thresholds),
+            "thresholds": thresholds.tolist(),
+            "thresholds_from": source or name,
+            "t0": read_t0(models[model], base, presence),
+        }
+
+    if reference_keys is None:
+        raise ValueError(f"{name}: no recognized models")
+    split = {
+        "models": records,
+        "videos": len({case for case, _ in reference_keys}),
+        "frames": len(reference_keys),
+        "positive_frames": dict(zip(LABELS, reference_targets.sum(0).tolist())),
+        "roi_without_top_video": roi_without_top_video(loaded, reference_keys),
+    }
+    if bootstrap_draws:
+        draws = bootstrap(loaded, reference_keys, bootstrap_draws)
+        split["paired_bootstrap"] = paired_bootstrap(records, draws)
+    return split
+
+
+def paired_bootstrap(records, draws):
+    """Compare models using the same resampled videos on both sides of each pair."""
+    for model, model_draws in draws.items():
+        records[model]["ci95"] = {
+            key: summarize_draws([draw[key] for draw in model_draws])
+            for key in model_draws[0]
+        }
+    tests = []
+    for first, second in COMPARISONS:
+        if first not in draws or second not in draws:
+            continue
+        for metric in MACROS:
+            differences = np.array(
+                [
+                    after[metric] - before[metric]
+                    for before, after in zip(draws[first], draws[second])
+                ]
+            )
+            observed = (
+                records[second]["metrics"][metric] - records[first]["metrics"][metric]
+            )
+            tests.append(
+                {
+                    "from": first,
+                    "to": second,
+                    "metric": metric,
+                    "difference": observed,
+                    "ci95": summarize_draws(differences.tolist()),
+                    "p_bootstrap": paired_p(differences),
+                }
+            )
+    return tests
+
+
+def fold_metrics(record):
+    metrics = record["metrics"].copy()
+    event = record["t0"] or {}
+    for key in ("mae", "exact", "max_error"):
+        if key in event:
+            metrics[f"t0_{key}"] = event[key]
+    if "presence_auc" in event:
+        metrics["presence_auc"] = event["presence_auc"]
+    return metrics
+
+
+def summarize_folds(values):
+    """Use a t interval for the mean over folds, with one degree of freedom lost."""
+    count = len(values)
+    sd = np.std(values, ddof=1)
+    return {
+        "mean": float(np.mean(values)),
+        "sd": float(sd),
+        "ci95_half_width": float(stats.t.ppf(0.975, count - 1) * sd / np.sqrt(count)),
+        "folds": values,
+    }
+
+
+def cross_validation(splits):
+    models = {}
+    for model in MODELS:
+        values = {}
+        for name, split in splits.items():
+            if not name.startswith("fold") or model not in split["models"]:
+                continue
+            for key, value in fold_metrics(split["models"][model]).items():
+                values.setdefault(key, []).append(value)
+        if values:
+            models[model] = {
+                key: summarize_folds(series) for key, series in values.items()
+            }
+
+    tests = []
+    for first, second in COMPARISONS:
+        if first not in models or second not in models:
+            continue
+        for metric in (*MACROS, "t0_mae"):
+            if metric not in models[first] or metric not in models[second]:
+                continue
+            before = np.array(models[first][metric]["folds"])
+            after = np.array(models[second][metric]["folds"])
+            test = stats.ttest_rel(after, before)
+            tests.append(
+                {
+                    "from": first,
+                    "to": second,
+                    "metric": metric,
+                    "mean_difference": float(np.mean(after - before)),
+                    "t": float(test.statistic),
+                    "df": len(before) - 1,
+                    "p": float(test.pvalue),
+                }
+            )
+    return {"models": models, "paired_t": tests}
 
 
 def main() -> None:
@@ -223,107 +397,30 @@ def main() -> None:
     base = (args.manifest.parent / manifest["base"]).resolve()
     output: dict = {"bootstrap_draws": args.bootstrap, "seed": SEED, "splits": {}}
 
-    fold_values: dict[str, dict[str, list[float]]] = {m: {} for m in MODELS}
-    for split_name, models in manifest["splits"].items():
-        loaded, reference_keys = {}, None
-        split_record: dict = {"models": {}}
-        for model in MODELS:
-            if model not in models:
-                continue
-            keys, targets, scores = load_frames(models[model], base)
-            if reference_keys is None:
-                reference_keys, reference_targets = keys, targets
-            elif keys != reference_keys or not np.array_equal(targets, reference_targets):
-                raise ValueError(f"{split_name}/{model}: frames or targets differ")
-            source = manifest.get("thresholds_from", {}).get(split_name)
-            presence_threshold = None
-            if source:  # e.g. test: the median of the thresholds fitted on each CV fold
-                sources = [source] if isinstance(source, str) else source
-                fitted = [output["splits"][name]["models"][model] for name in sources]
-                thresholds = np.median([record["thresholds"] for record in fitted], axis=0)
-                presence = [(record["t0"] or {}).get("presence_threshold") for record in fitted]
-                if all(value is not None for value in presence):
-                    presence_threshold = float(np.median(presence))
-            else:
-                thresholds = select_thresholds(targets, scores)
-            loaded[model] = (targets, scores, thresholds)
-            metrics = frame_metrics(targets, scores, thresholds)
-            split_record["models"][model] = {
-                "metrics": metrics,
-                "thresholds": thresholds.tolist(),
-                "thresholds_from": source or split_name,
-                "t0": read_t0(models[model], base, presence_threshold),
-            }
-            if split_name.startswith("fold"):
-                t0 = split_record["models"][model]["t0"] or {}
-                extra = {f"t0_{k}": t0[k] for k in ("mae", "exact", "max_error") if k in t0}
-                if "presence_auc" in t0:
-                    extra["presence_auc"] = t0["presence_auc"]
-                for key, value in {**metrics, **extra}.items():
-                    fold_values[model].setdefault(key, []).append(value)
-        cases = sorted({case for case, _ in reference_keys})
-        split_record["videos"] = len(cases)
-        split_record["frames"] = len(reference_keys)
-        split_record["positive_frames"] = dict(zip(LABELS, reference_targets.sum(0).tolist()))
-        split_record["roi_without_top_video"] = roi_without_top_video(loaded, reference_keys)
+    splits = output["splits"]
+    for name, models in manifest["splits"].items():
+        resample = name in manifest.get("bootstrap", ["holdout"])
+        splits[name] = score_split(
+            name,
+            models,
+            base,
+            source=manifest.get("thresholds_from", {}).get(name),
+            previous_splits=splits,
+            bootstrap_draws=args.bootstrap if resample else 0,
+        )
+    output["cv"] = cross_validation(splits)
 
-        if split_name in manifest.get("bootstrap", ["holdout"]) and args.bootstrap:
-            draws = bootstrap(loaded, reference_keys, args.bootstrap)
-            for model, model_draws in draws.items():
-                split_record["models"][model]["ci95"] = {
-                    key: summarize_draws([d[key] for d in model_draws]) for key in model_draws[0]
-                }
-            tests = []
-            for first, second in COMPARISONS:
-                if first in draws and second in draws:
-                    for metric in MACROS:
-                        diff = np.array([s[metric] - f[metric] for f, s in zip(draws[first], draws[second])])
-                        observed = (
-                            split_record["models"][second]["metrics"][metric]
-                            - split_record["models"][first]["metrics"][metric]
-                        )
-                        tests.append({
-                            "from": first, "to": second, "metric": metric,
-                            "difference": observed, "ci95": summarize_draws(diff.tolist()),
-                            "p_bootstrap": paired_p(diff),
-                        })
-            split_record["paired_bootstrap"] = tests
-        output["splits"][split_name] = split_record
-
-    cv: dict = {"models": {}, "paired_t": []}
-    for model, values in fold_values.items():
-        if values:
-            cv["models"][model] = {
-                key: {
-                    "mean": float(np.mean(v)),
-                    "sd": float(np.std(v, ddof=1)),
-                    # 95% CI of the mean over folds (t distribution, df = folds - 1).
-                    "ci95_half_width": float(
-                        stats.t.ppf(0.975, len(v) - 1) * np.std(v, ddof=1) / np.sqrt(len(v))
-                    ),
-                    "folds": v,
-                }
-                for key, v in values.items()
-            }
-    for first, second in COMPARISONS:
-        if first in cv["models"] and second in cv["models"]:
-            for metric in (*MACROS, "t0_mae"):
-                if metric not in cv["models"][first] or metric not in cv["models"][second]:
-                    continue
-                a = np.array(cv["models"][first][metric]["folds"])
-                b = np.array(cv["models"][second][metric]["folds"])
-                test = stats.ttest_rel(b, a)
-                cv["paired_t"].append({
-                    "from": first, "to": second, "metric": metric,
-                    "mean_difference": float(np.mean(b - a)),
-                    "t": float(test.statistic), "df": len(a) - 1, "p": float(test.pvalue),
-                })
-    output["cv"] = cv
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "comparison.json").write_text(json.dumps(output, indent=2))
     write_shipped_thresholds(manifest, output, args.output / "cv_thresholds.json")
-    print(json.dumps({s: {m: {k: round(v, 4) for k, v in r["metrics"].items() if k.startswith("macro")}
-                          for m, r in rec["models"].items()} for s, rec in output["splits"].items()}, indent=1))
+
+    summary = {}
+    for name, split in splits.items():
+        summary[name] = {
+            model: {key: round(record["metrics"][key], 4) for key in MACROS}
+            for model, record in split["models"].items()
+        }
+    print(json.dumps(summary, indent=1))
 
 
 if __name__ == "__main__":

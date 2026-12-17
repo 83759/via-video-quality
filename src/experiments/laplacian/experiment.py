@@ -6,10 +6,9 @@ from experiments.common import (
     require_final_test,
     save_settings,
 )
-from methods.laplacian.method import LaplacianMethod
 from methods.frame_pipeline import FramePipeline
+from methods.laplacian.method import LaplacianMethod
 from testing import test
-
 
 IMAGE_SIZE = (224, 224)
 BLUR_THRESHOLD = 100.0

@@ -7,13 +7,6 @@ from torch.nn import functional as F
 from methods.dinov3_resnet.model import ROI_COLUMN, T0_COLUMN
 
 
-def positive_weights(targets: Tensor, *, power: float) -> Tensor:
-    """Return (negatives / positives) ** power for each label column."""
-    positives = targets.sum(dim=0)
-    negatives = len(targets) - positives
-    return (negatives.clamp(min=1) / positives.clamp(min=1)).pow(power)
-
-
 class MaskedQualityLoss(nn.Module):
     """Weighted BCE averaged over each video's real frames, then over videos."""
 

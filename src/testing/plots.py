@@ -1,7 +1,6 @@
 """Plots shared by all methods, including methods that predict a single label."""
 
 from pathlib import Path
-from typing import Dict, List
 
 import matplotlib
 
@@ -69,7 +68,7 @@ def plot_confusion_matrices(
         )
         cm_norm = cm.astype(float) / (cm.sum(axis=1, keepdims=True) + 1e-8)
 
-        im = ax.imshow(cm_norm, cmap="Blues", vmin=0.0, vmax=1.0)
+        ax.imshow(cm_norm, cmap="Blues", vmin=0.0, vmax=1.0)
         ax.set_title(f"Defect: {defect.upper()}", fontsize=11, fontweight="bold")
         ax.set_xticks([0, 1])
         ax.set_yticks([0, 1])
@@ -101,7 +100,7 @@ def plot_confusion_matrices(
     print(f"Saved confusion matrices to: {output_path.name}")
 
 
-def plot_metrics_bars(metrics: List[Dict[str, float]], output_path: Path) -> None:
+def plot_metrics_bars(metrics: list[dict[str, float]], output_path: Path) -> None:
     """Plot grouped bar chart comparing Precision, Recall, and F1 per defect."""
     defects = [m["defect"] for m in metrics]
     precision = [m["precision"] * 100 for m in metrics]

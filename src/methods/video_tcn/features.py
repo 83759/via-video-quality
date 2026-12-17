@@ -21,7 +21,9 @@ def extract_video_features(
     num_workers: int,
     device: torch.device,
 ) -> dict[str, torch.Tensor]:
-    encoder_name = "DINOv2" if "dinov2" in getattr(encoder, "cache_key", "") else "ResNet"
+    encoder_name = (
+        "DINOv2" if "dinov2" in getattr(encoder, "cache_key", "") else "ResNet"
+    )
     fingerprint = _feature_fingerprint(encoder, frames)
     cache_path = Path(cache_dir) / f"{fingerprint}.pt"
     if cache_path.is_file():
@@ -46,13 +48,16 @@ def _encode_frames(
 ) -> dict[str, torch.Tensor]:
     grouped = defaultdict(list)
 
-    with torch.inference_mode(), tqdm(
-        loader,
-        desc=f"{encoder_name} features",
-        file=sys.stdout,
-        mininterval=0.5,
-        ncols=100,
-    ) as progress:
+    with (
+        torch.inference_mode(),
+        tqdm(
+            loader,
+            desc=f"{encoder_name} features",
+            file=sys.stdout,
+            mininterval=0.5,
+            ncols=100,
+        ) as progress,
+    ):
         for batch in progress:
             images = batch["image"].to(device)
             features = encoder(images).cpu()

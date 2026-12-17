@@ -3,7 +3,6 @@
 import sys
 from functools import partial
 from pathlib import Path
-from typing import Optional
 
 import numpy as np
 import torch
@@ -107,10 +106,7 @@ class TorchMethod:
                     totals[name] = totals.get(name, 0.0) + scalar * weight
                     counts[name] = counts.get(name, 0) + weight
                 progress.set_postfix(
-                    {
-                        name: f"{totals[name] / counts[name]:.4f}"
-                        for name in totals
-                    },
+                    {name: f"{totals[name] / counts[name]:.4f}" for name in totals},
                     refresh=False,
                 )
 
@@ -139,7 +135,7 @@ class TorchMethod:
         criterion: nn.Module,
         num_epochs: int,
         checkpoint_path: Path,
-        early_stopping_patience: Optional[int] = None,
+        early_stopping_patience: int | None = None,
     ) -> dict:
         """Train using supplied choices, then restore the best validation epoch."""
         if num_epochs < 1:

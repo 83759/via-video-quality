@@ -11,7 +11,7 @@ from unittest.mock import Mock
 import numpy as np
 from torch.utils.data import Dataset, Subset
 
-from data import FrameAnnotation, TARGET_NAMES, VideoAnnotation
+from data import TARGET_NAMES, FrameAnnotation, VideoAnnotation
 from methods.base import DatasetPredictions
 from methods.per_label.pipeline import PerLabelPipeline
 from testing import test as test_method
@@ -94,8 +94,11 @@ class T0PresenceEvaluationTests(unittest.TestCase):
         choices["blood"] = "b"
         unified = PerLabelPipeline({"a": src_a, "b": src_b}, choices, t0_source="a")
         with contextlib.redirect_stdout(io.StringIO()):
-            result = test_method(unified, self.dataset, output_dir=self.output, make_plots=False)
+            result = test_method(
+                unified, self.dataset, output_dir=self.output, make_plots=False
+            )
 
+        self.assertEqual(result.t0_metrics["presence_f1"], 1.0)
         metrics = json.loads((self.output / "t0_metrics.json").read_text())
         self.assertEqual(metrics["annotated_videos"], 1)
         self.assertEqual(metrics["total_videos"], 2)
@@ -114,7 +117,10 @@ class T0PresenceEvaluationTests(unittest.TestCase):
         for present, scores in (
             ({"test_present": True}, {"test_present": 0.5, "test_absent": 0.5}),
             ({"test_present": True, "test_absent": False}, None),
-            ({"test_present": True, "test_absent": False}, {"test_present": 1.2, "test_absent": 0.1}),
+            (
+                {"test_present": True, "test_absent": False},
+                {"test_present": 1.2, "test_absent": 0.1},
+            ),
         ):
             preds = self._base_predictions()
             preds.t0_present = present
@@ -123,7 +129,12 @@ class T0PresenceEvaluationTests(unittest.TestCase):
             with self.subTest(present=present, scores=scores):
                 with contextlib.redirect_stdout(io.StringIO()):
                     with self.assertRaises(ValueError):
-                        test_method(pipeline, self.dataset, output_dir=self.output, make_plots=False)
+                        test_method(
+                            pipeline,
+                            self.dataset,
+                            output_dir=self.output,
+                            make_plots=False,
+                        )
 
 
 if __name__ == "__main__":

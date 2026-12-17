@@ -3,7 +3,6 @@
 import csv
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 import numpy as np
 
@@ -20,7 +19,7 @@ class EvaluationResult:
     predictions: np.ndarray
     scores: np.ndarray
     metrics: list[dict]
-    t0_metrics: Optional[dict] = None
+    t0_metrics: dict | None = None
 
 
 def test(pipeline: PredictionPipeline, dataset, **options) -> EvaluationResult:

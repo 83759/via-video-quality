@@ -7,7 +7,6 @@ frames. The branches share no parameters; each searches one setting and keeps
 the candidate with the lowest validation loss.
 """
 
-import csv
 from pathlib import Path
 
 import torch
@@ -17,15 +16,16 @@ from experiments.common import (
     create_run_dir,
     evaluate_run,
     evaluation_settings,
-    load_dataset,
     load_split,
+    load_video_dataset,
+    positive_weights,
+    save_rows,
     save_settings,
     save_splits,
 )
 from experiments.dinov3_resnet.loss import (
     FrameROIT0Loss,
     MaskedQualityLoss,
-    positive_weights,
     training_targets,
 )
 from experiments.thresholds import tune_thresholds
@@ -36,7 +36,6 @@ from methods.dinov3_resnet import (
     FrameROIT0Method,
     TemporalQualityMethod,
 )
-
 
 # Temporal branch: the kernel size is searched.
 KERNEL_SIZES = (3, 5, 7, 9)
@@ -79,9 +78,7 @@ def run(dataset_config: dict, *, final_test: bool = False):
         output_dir / "settings.json",
         {**evaluation_settings(final_test), **_constants()},
     )
-    dataset = load_dataset(dataset_config, exams_file=EXAMS_FILE)
-    if not dataset.exams_file.is_file():
-        raise FileNotFoundError(f"Exam annotations not found: {dataset.exams_file}")
+    dataset = load_video_dataset(dataset_config, exams_file=EXAMS_FILE)
 
     pipeline = DINOv3ResNetPipeline(
         _temporal_method(KERNEL_SIZES[0], device),
@@ -223,7 +220,7 @@ def _select(
     best = min(range(len(trials)), key=lambda i: trials[i]["validation_loss"])
     for index, trial in enumerate(trials):
         trial["selected"] = index == best
-    _save_trials(trials, output_dir / "trials.csv")
+    save_rows(output_dir / "trials.csv", trials)
     print(f"Selected {name}={candidates[best]:g}", flush=True)
     return methods[best]
 
@@ -268,13 +265,6 @@ def _frame_optimizer(method: FrameROIT0Method, backbone_learning_rate: float):
 def _positive_weights(train_set, method) -> torch.Tensor:
     targets = training_targets(train_set, method.target_indices)
     return positive_weights(targets, power=CLASS_WEIGHT_POWER)
-
-
-def _save_trials(trials: list[dict], path: Path) -> None:
-    with path.open("w", newline="", encoding="utf-8") as output:
-        writer = csv.DictWriter(output, fieldnames=list(trials[0]))
-        writer.writeheader()
-        writer.writerows(trials)
 
 
 def _constants() -> dict:

@@ -1,6 +1,6 @@
 """Neural architectures for sequential ROI-masked quality and t0 presence+localization."""
 
-from typing import NamedTuple, Optional
+from typing import NamedTuple
 
 import torch
 from torch import nn
@@ -8,7 +8,6 @@ from torch import nn
 from data import TARGET_NAMES
 from methods.dinov2_tcn.model import DINOV2_FEATURE_SIZE, DINOv2TemporalCNN
 from methods.video_tcn.model import VideoLogits
-
 
 QUALITY_ONLY_TARGETS = tuple(name for name in TARGET_NAMES if name != "roi")
 
@@ -31,7 +30,7 @@ class T0EventTCN(DINOv2TemporalCNN):
         dropout: float,
         num_labels: int = len(TARGET_NAMES),
         kernel_size: int = 5,
-        past_steps: Optional[int] = 2,
+        past_steps: int | None = 2,
         padding_mode: str = "zeros",
         use_temporal_diff: bool = False,
     ):
@@ -81,17 +80,21 @@ class T0EventTCN(DINOv2TemporalCNN):
         # Length-normalized localization peak and entropy summarize event sharpness.
         valid_frames = mask.sum(dim=1, keepdim=True).clamp(min=1).float()
         t0_mean = torch.where(mask, t0_raw, 0.0).sum(dim=1, keepdim=True) / valid_frames
-        t0_peak = t0_raw.masked_fill(~mask, float("-inf")).max(dim=1, keepdim=True).values
-        t0_peak_margin = torch.where(mask.any(dim=1, keepdim=True), t0_peak - t0_mean, 0.0)
+        t0_peak = (
+            t0_raw.masked_fill(~mask, float("-inf")).max(dim=1, keepdim=True).values
+        )
+        t0_peak_margin = torch.where(
+            mask.any(dim=1, keepdim=True), t0_peak - t0_mean, 0.0
+        )
 
         probs = t0_masked.softmax(dim=1)
         # Softmax is never infinite, only NaN when every frame is masked.
         # isfinite would export to ONNX with a cast to double, which ONNX
         # Runtime Web cannot run.
         probs = torch.where(torch.isnan(probs), 0.0, probs)
-        entropy = -(
-            probs * torch.log(probs.clamp(min=1e-8)) * mask.float()
-        ).sum(dim=1, keepdim=True) / valid_frames.log().clamp(min=1.0)
+        entropy = -(probs * torch.log(probs.clamp(min=1e-8)) * mask.float()).sum(
+            dim=1, keepdim=True
+        ) / valid_frames.log().clamp(min=1.0)
 
         summary = torch.cat([pooled_mean, pooled_max, t0_peak_margin, entropy], dim=1)
         return self.presence_head(summary).squeeze(1)
@@ -109,7 +112,7 @@ class SequentialQualityCNN(nn.Module):
         dropout: float,
         num_labels: int = len(QUALITY_ONLY_TARGETS),
         kernel_size: int = 3,
-        past_steps: Optional[int] = None,
+        past_steps: int | None = None,
         padding_mode: str = "zeros",
         use_temporal_diff: bool = False,
         mask_roi_context: bool = True,
@@ -132,7 +135,7 @@ class SequentialQualityCNN(nn.Module):
         self,
         features: torch.Tensor,
         mask: torch.Tensor,
-        roi_visible_mask: Optional[torch.Tensor] = None,
+        roi_visible_mask: torch.Tensor | None = None,
     ) -> VideoLogits:
         context_mask = (
             mask & roi_visible_mask

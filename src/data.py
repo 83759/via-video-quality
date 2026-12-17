@@ -3,20 +3,40 @@
 import csv
 import os
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional
 
 import numpy as np
 import torch
 from PIL import Image
 from torch.utils.data import Dataset, Subset
 
-
 TARGET_NAMES = ("blurry", "roi", "reflections", "blood", "occlusion")
 TEST_FRACTION = 0.15
 TEST_SEED = 42
 SPLIT_CANDIDATES = 1024
+
+
+def _parse_frame_row(row: dict, line_number: int) -> tuple[str, int, tuple[float, ...]]:
+    """Validate the identifier and binary labels before looking up the image."""
+    try:
+        case_id = row["case"].strip()
+        frame_index = int(row["frame"])
+        targets = tuple(float(row[name]) for name in TARGET_NAMES)
+    except (AttributeError, TypeError, ValueError) as error:
+        raise ValueError(f"Invalid annotation at CSV line {line_number}") from error
+
+    if not case_id or Path(case_id).name != case_id or case_id in (".", ".."):
+        raise ValueError(f"Invalid case identifier at CSV line {line_number}")
+
+    if frame_index < 1:
+        raise ValueError(f"Frame indices must start at 1, CSV line {line_number}")
+
+    if any(value not in (0.0, 1.0) for value in targets):
+        raise ValueError(f"Targets must be 0 or 1, CSV line {line_number}")
+
+    return case_id, frame_index, targets
 
 
 def select_test_cases(case_ids, frame_counts, positive_counts) -> set[str]:
@@ -155,7 +175,7 @@ class CervixQualityDataset(Dataset):
         self,
         root: Path,
         annotations_file: str = "annotations_frames.csv",
-        transform: Optional[Callable[[Image.Image], object]] = None,
+        transform: Callable[[Image.Image], object] | None = None,
         exams_file: str = "annotations_exams.csv",
     ) -> None:
         self.root = Path(root).expanduser().resolve()
@@ -237,32 +257,7 @@ class CervixQualityDataset(Dataset):
                 raise ValueError("Annotation CSV contains duplicate column names")
 
             for line_number, row in enumerate(reader, start=2):
-                try:
-                    case_id = row["case"].strip()
-                    frame_index = int(row["frame"])
-                    targets = tuple(float(row[name]) for name in TARGET_NAMES)
-                except (AttributeError, TypeError, ValueError) as error:
-                    raise ValueError(
-                        f"Invalid annotation at CSV line {line_number}"
-                    ) from error
-
-                if (
-                    not case_id
-                    or Path(case_id).name != case_id
-                    or case_id in (".", "..")
-                ):
-                    raise ValueError(
-                        f"Invalid case identifier at CSV line {line_number}"
-                    )
-
-                if frame_index < 1:
-                    raise ValueError(
-                        f"Frame indices must start at 1, CSV line {line_number}"
-                    )
-
-                if any(value not in (0.0, 1.0) for value in targets):
-                    raise ValueError(f"Targets must be 0 or 1, CSV line {line_number}")
-
+                case_id, frame_index, targets = _parse_frame_row(row, line_number)
                 key = (case_id, frame_index)
 
                 if key in seen:

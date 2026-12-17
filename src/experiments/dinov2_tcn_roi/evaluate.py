@@ -20,7 +20,6 @@ from methods.dinov2_roi import DINOv2ROIPipeline, ROIMethod
 from methods.dinov2_tcn import DINOv2Encoder, DINOv2TCNMethod
 from testing import test
 
-
 CHECKPOINT = Path("best_roi.pt")
 FEATURE_CACHE = Path("results/features/dinov2")
 IMAGE_CACHE = Path("results/features/letterbox_frames")
@@ -30,7 +29,10 @@ EXAMS_FILE = "annotations_exams.csv"
 
 
 def run(
-    dataset_config: dict, checkpoint_path: Path = CHECKPOINT, *, final_test: bool = False
+    dataset_config: dict,
+    checkpoint_path: Path = CHECKPOINT,
+    *,
+    final_test: bool = False,
 ):
     require_final_test(final_test)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")

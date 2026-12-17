@@ -6,7 +6,6 @@ from pathlib import Path
 
 from configuration import load_config
 
-
 EXPERIMENTS = {
     "cnn": "experiments.cnn.experiment",
     "branched_cnn": "experiments.branched_cnn.experiment",
@@ -32,6 +31,30 @@ EXPERIMENTS = {
     "cnn_evaluate": "experiments.cnn.evaluate",
     "cnn_explain": "experiments.cnn.explain",
 }
+
+
+CHECKPOINT_EXPERIMENTS = {
+    name for name in EXPERIMENTS if name.endswith("_evaluate")
+} | {"cnn_explain", "dinov2_tcn_roi", "dinov2_final"}
+SPLIT_EXPERIMENTS = ("dinov2_final_cv", "model_comparison")
+
+
+def _experiment_options(args: argparse.Namespace) -> dict:
+    options = {} if args.experiment == "dummy" else {"final_test": args.final_test}
+    if args.checkpoint is not None:
+        options["checkpoint_path"] = args.checkpoint
+
+    if (args.split is not None) != (args.experiment in SPLIT_EXPERIMENTS):
+        names = " and ".join(SPLIT_EXPERIMENTS)
+        raise ValueError(f"--split is required by, and only used by, {names}")
+    if args.split is not None:
+        options["split"] = args.split
+
+    if args.candidate:
+        if args.experiment != "dinov2_final_cv":
+            raise ValueError("--candidate is only used by dinov2_final_cv")
+        options["candidate"] = args.candidate
+    return options
 
 
 def main() -> None:
@@ -71,48 +94,17 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
-        if args.experiment in (
-            "cnn_evaluate",
-            "video_tcn_evaluate",
-            "dinov2_tcn_evaluate",
-            "dinov3_resnet_evaluate",
-            "dinov2_tcn_roi_evaluate",
-            "dinov2_best_per_label_evaluate",
-            "dinov2_final_evaluate",
-            "laplacian",
-        ):
-            if not args.final_test:
-                raise ValueError(f"{args.experiment} requires --final-test")
-        if args.experiment == "dummy" and args.final_test:
+        name = args.experiment
+        if (name.endswith("_evaluate") or name == "laplacian") and not args.final_test:
+            raise ValueError(f"{name} requires --final-test")
+        if name == "dummy" and args.final_test:
             raise ValueError("dummy is a development-only infrastructure smoke check")
+
         config = load_config(args.config)
-        if args.checkpoint and args.experiment not in (
-            "cnn_evaluate",
-            "cnn_explain",
-            "video_tcn_evaluate",
-            "dinov2_tcn_evaluate",
-            "dinov3_resnet_evaluate",
-            "dinov2_tcn_roi",
-            "dinov2_tcn_roi_evaluate",
-            "dinov2_best_per_label_evaluate",
-            "dinov2_final",
-            "dinov2_final_evaluate",
-        ):
+        if args.checkpoint and name not in CHECKPOINT_EXPERIMENTS:
             raise ValueError("--checkpoint is only used by checkpoint experiments")
-        experiment = import_module(EXPERIMENTS[args.experiment])
-        options = {} if args.experiment == "dummy" else {"final_test": args.final_test}
-        if args.checkpoint is not None:
-            options["checkpoint_path"] = args.checkpoint
-        split_experiments = ("dinov2_final_cv", "model_comparison")
-        if (args.split is not None) != (args.experiment in split_experiments):
-            raise ValueError("--split is required by, and only used by, " + " and ".join(split_experiments))
-        if args.split is not None:
-            options["split"] = args.split
-        if args.candidate:
-            if args.experiment != "dinov2_final_cv":
-                raise ValueError("--candidate is only used by dinov2_final_cv")
-            options["candidate"] = args.candidate
-        experiment.run(config["dataset"], **options)
+        experiment = import_module(EXPERIMENTS[name])
+        experiment.run(config["dataset"], **_experiment_options(args))
     except (OSError, TypeError, ValueError) as error:
         parser.error(str(error))
 

@@ -5,25 +5,10 @@ from pathlib import Path
 import torch
 from torchvision.models import ResNet18_Weights
 
-from experiments.common import (
-    create_run_dir,
-    evaluate_run,
-    evaluation_settings,
-    load_dataset,
-    load_split,
-    save_settings,
-    save_splits,
-)
-from experiments.thresholds import tune_thresholds
-from experiments.video_tcn.diagnostics import save_loss_diagnostics
-from experiments.video_tcn.training import (
-    build_loss,
-    configure_workers,
-    split_development_videos,
-)
+from experiments.common import create_run_dir, load_video_dataset
+from experiments.video_tcn.training import configure_workers, train_baseline
 from methods.video_tcn import ResNet18Encoder, VideoTCNMethod
 from methods.video_tcn.pipeline import VideoPipeline
-
 
 NUM_EPOCHS = 20
 VIDEO_BATCH_SIZE = 8
@@ -51,9 +36,7 @@ def run(dataset_config: dict, *, final_test: bool = False):
     num_workers = configure_workers(device, max_workers=MAX_DATA_WORKERS)
 
     output_dir = create_run_dir("video_tcn")
-    dataset = load_dataset(dataset_config, exams_file=EXAMS_FILE)
-    if not dataset.exams_file.is_file():
-        raise FileNotFoundError(f"Exam annotations not found: {dataset.exams_file}")
+    dataset = load_video_dataset(dataset_config, exams_file=EXAMS_FILE)
     method = VideoTCNMethod(
         width=HIDDEN_WIDTH,
         dilations=DILATIONS,
@@ -70,96 +53,18 @@ def run(dataset_config: dict, *, final_test: bool = False):
         batch_size=FEATURE_BATCH_SIZE,
         num_workers=num_workers,
     )
-    features = pipeline.transform(dataset.train)
-    train_set, validation_set = split_development_videos(
-        features, train_ratio=TRAIN_RATIO, seed=SEED
-    )
-    save_splits(
-        output_dir / "splits.csv",
-        train=train_set,
-        validation=validation_set,
-        test=dataset.test,
-    )
-
-    validation_frames = load_split(dataset, output_dir / "splits.csv", "validation")
-    _save_experiment_settings(output_dir, method, final_test=final_test)
-    history = _train(pipeline, train_set, validation_set, output_dir)
-    save_loss_diagnostics(history, output_dir, t0_weight=T0_LOSS_WEIGHT)
-    threshold_selection = tune_thresholds(
-        method,
-        validation_set,
-        input_key="features",
-    )
-    method.save(output_dir / "best_video_tcn.pt")
-    save_settings(output_dir / "thresholds.json", threshold_selection)
-
-    result = evaluate_run(
+    return train_baseline(
         pipeline,
         dataset,
-        validation_frames,
-        output_dir=output_dir,
-        final_test=final_test,
-    )
-    return method, history, result
-
-
-def _train(
-    pipeline: VideoPipeline, train_set, validation_set, output_dir: Path
-) -> dict:
-    method = pipeline.method
-    criterion = build_loss(
-        train_set,
+        checkpoint=output_dir / "best_video_tcn.pt",
+        encoder_name="ResNet18_Weights.IMAGENET1K_V1",
+        train_ratio=TRAIN_RATIO,
+        seed=SEED,
+        video_batch_size=VIDEO_BATCH_SIZE,
+        num_epochs=NUM_EPOCHS,
+        learning_rate=LEARNING_RATE,
+        weight_decay=WEIGHT_DECAY,
         class_weight_power=CLASS_WEIGHT_POWER,
         t0_weight=T0_LOSS_WEIGHT,
-    )
-    optimizer = torch.optim.Adam(
-        method.model.parameters(),
-        lr=LEARNING_RATE,
-        weight_decay=WEIGHT_DECAY,
-    )
-    train_loader = pipeline.loader(
-        train_set,
-        batch_size=VIDEO_BATCH_SIZE,
-        shuffle=True,
-    )
-    validation_loader = pipeline.loader(
-        validation_set,
-        batch_size=VIDEO_BATCH_SIZE,
-        shuffle=False,
-    )
-    return method.fit(
-        train_loader,
-        validation_loader,
-        optimizer=optimizer,
-        criterion=criterion,
-        num_epochs=NUM_EPOCHS,
-        checkpoint_path=output_dir / "best_video_tcn.pt",
-    )
-
-
-def _save_experiment_settings(
-    output_dir: Path, method: VideoTCNMethod, *, final_test: bool
-) -> None:
-    save_settings(
-        output_dir / "settings.json",
-        {
-            **evaluation_settings(final_test),
-            "method": type(method).__name__,
-            "encoder": "ResNet18_Weights.IMAGENET1K_V1",
-            "encoder_frozen": True,
-            "architecture": method.architecture,
-            "num_epochs": NUM_EPOCHS,
-            "video_batch_size": VIDEO_BATCH_SIZE,
-            "feature_batch_size": FEATURE_BATCH_SIZE,
-            "learning_rate": LEARNING_RATE,
-            "weight_decay": WEIGHT_DECAY,
-            "class_weight_power": CLASS_WEIGHT_POWER,
-            "t0_loss_weight": T0_LOSS_WEIGHT,
-            "t0_units": "1-based extracted frame number",
-            "missing_t0": "excluded from event loss and metrics",
-            "initial_threshold": INITIAL_THRESHOLD,
-            "threshold_selection": "per_label_validation_f1",
-            "train_ratio": TRAIN_RATIO,
-            "seed": SEED,
-        },
+        final_test=final_test,
     )

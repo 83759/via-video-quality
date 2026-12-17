@@ -1,12 +1,11 @@
 """The ROI-only frame branch, alone or replacing the ROI column of a fitted temporal model."""
 
 import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable, Optional
 
 import numpy as np
 import torch
-
 from torch.utils.data import DataLoader, Dataset, Subset
 from tqdm import tqdm
 
@@ -15,8 +14,8 @@ from methods.base import DatasetPredictions
 from methods.dinov2_roi.model import LetterboxFrames
 from methods.frame_pipeline import FrameInputs
 from methods.video_tcn.features import extract_video_features
+from methods.video_tcn.method import VideoTCNMethod
 from methods.video_tcn.pipeline import VideoPipeline
-
 
 ROI_INDEX = TARGET_NAMES.index("roi")
 
@@ -49,7 +48,7 @@ class ROIFrames(Dataset):
 class DINOv2ROIPipeline:
     def __init__(
         self,
-        temporal_method: Optional,
+        temporal_method: VideoTCNMethod | None,
         roi_method,
         *,
         encoder,
@@ -57,7 +56,7 @@ class DINOv2ROIPipeline:
         image_cache_dir: Path,
         batch_size: int,
         num_workers: int,
-        extra_inputs: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
+        extra_inputs: Callable[[torch.Tensor], torch.Tensor] | None = None,
     ):
         """extra_inputs maps a video's temporal features to the ROI branch's extra values.
 
@@ -108,7 +107,9 @@ class DINOv2ROIPipeline:
         if self.temporal_method is None:
             return self._predict_roi(dataset)
         predictions = self.features.predict(dataset)
-        rows = {identifier: row for row, identifier in enumerate(predictions.identifiers)}
+        rows = {
+            identifier: row for row, identifier in enumerate(predictions.identifiers)
+        }
 
         video_features = self.features.transform(dataset)
         for video in tqdm(
@@ -118,7 +119,9 @@ class DINOv2ROIPipeline:
             mininterval=0.5,
         ):
             roi = self.roi_method.predict(video["images"], video["extra"])
-            indices = [rows[(video["case_id"], frame)] for frame in video["frame_index"]]
+            indices = [
+                rows[(video["case_id"], frame)] for frame in video["frame_index"]
+            ]
             predictions.scores[indices, ROI_INDEX] = roi.scores[:, 0]
             predictions.labels[indices, ROI_INDEX] = roi.labels[:, 0]
         return predictions
@@ -134,7 +137,9 @@ class DINOv2ROIPipeline:
             roi = self.roi_method.predict(video["images"], video["extra"])
             scores.append(roi.scores)
             labels.append(roi.labels)
-            identifiers.extend((video["case_id"], frame) for frame in video["frame_index"])
+            identifiers.extend(
+                (video["case_id"], frame) for frame in video["frame_index"]
+            )
         return DatasetPredictions(
             scores=np.concatenate(scores),
             labels=np.concatenate(labels),

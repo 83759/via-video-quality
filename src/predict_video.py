@@ -26,7 +26,6 @@ import zipfile
 from pathlib import Path
 
 import numpy as np
-import onnxruntime as ort
 from PIL import Image
 
 # Where scripts/download_models.sh puts its default release.
@@ -38,9 +37,18 @@ BATCH_SIZE = 16
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("input", type=Path, help="video file, folder of frames, or ZIP of frames")
-    parser.add_argument("--output", type=Path, help="write per-frame results to this CSV")
-    parser.add_argument("--models", type=Path, default=MODEL_DIR, help="folder with the ONNX models and settings.json (default: %(default)s)")
+    parser.add_argument(
+        "input", type=Path, help="video file, folder of frames, or ZIP of frames"
+    )
+    parser.add_argument(
+        "--output", type=Path, help="write per-frame results to this CSV"
+    )
+    parser.add_argument(
+        "--models",
+        type=Path,
+        default=MODEL_DIR,
+        help="folder with the ONNX models and settings.json (default: %(default)s)",
+    )
     parser.add_argument(
         "--max-frames",
         type=int,
@@ -69,51 +77,67 @@ def load_settings(model_dir: Path) -> dict:
     settings = json.loads(path.read_text())
     if "segmentation_size" in settings:
         sys.exit(f"{path} is from an old export that used the cervix segmentation")
-    missing = [name for name in settings["model_bytes"] if not (model_dir / f"{name}.onnx").is_file()]
+    missing = [
+        name
+        for name in settings["model_bytes"]
+        if not (model_dir / f"{name}.onnx").is_file()
+    ]
     if missing:
-        sys.exit(f"Missing models in {model_dir}: {', '.join(missing)}; run scripts/download_models.sh")
+        sys.exit(
+            f"Missing models in {model_dir}: {', '.join(missing)}; run scripts/download_models.sh"
+        )
     return settings
 
 
-def read_frames(path: Path, max_frames) -> list[Image.Image]:
+def read_frames(path: Path, max_frames: int | None) -> list[Image.Image]:
+    """Decode each frame before closing its file, including images inside ZIPs."""
     if not path.exists():
         sys.exit(f"{path} not found")
     if path.is_dir():
         files = image_names(str(item.relative_to(path)) for item in path.rglob("*"))
-        frames = [Image.open(path / name) for name in files[:max_frames]]
-    elif zipfile.is_zipfile(path):
+        return [_read_rgb(path / name) for name in files[:max_frames]]
+    if zipfile.is_zipfile(path):
         with zipfile.ZipFile(path) as archive:
             files = image_names(archive.namelist())
-            frames = [Image.open(io.BytesIO(archive.read(name))) for name in files[:max_frames]]
-    else:
-        frames = video_frames(path, max_frames)
-    return [frame.convert("RGB") for frame in frames]
+            return [
+                _read_rgb(io.BytesIO(archive.read(name))) for name in files[:max_frames]
+            ]
+    return video_frames(path, max_frames)
+
+
+def _read_rgb(source: Path | io.BytesIO) -> Image.Image:
+    with Image.open(source) as image:
+        return image.convert("RGB")
 
 
 def image_names(names) -> list[str]:
-    images = sorted(name for name in names if Path(name).suffix.lower() in IMAGE_SUFFIXES)
+    images = sorted(
+        name for name in names if Path(name).suffix.lower() in IMAGE_SUFFIXES
+    )
     numbered = [name for name in images if Path(name).name.startswith("frame_")]
     return numbered or images
 
 
-def video_frames(path: Path, max_frames) -> list[Image.Image]:
+def video_frames(path: Path, max_frames: int | None) -> list[Image.Image]:
     """One frame per second: the first frame at or after each whole second."""
     import cv2
 
     capture = cv2.VideoCapture(str(path))
-    if not capture.isOpened():
-        sys.exit(f"Could not open {path} as a video")
-    frames = []
-    while max_frames is None or len(frames) < max_frames:
-        if not capture.grab():
-            break
-        if capture.get(cv2.CAP_PROP_POS_MSEC) < 1000 * len(frames):
-            continue
-        ok, frame = capture.retrieve()
-        if not ok:
-            break
-        frames.append(Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)))
-    capture.release()
+    try:
+        if not capture.isOpened():
+            sys.exit(f"Could not open {path} as a video")
+        frames = []
+        while max_frames is None or len(frames) < max_frames:
+            if not capture.grab():
+                break
+            if capture.get(cv2.CAP_PROP_POS_MSEC) < 1000 * len(frames):
+                continue
+            ok, frame = capture.retrieve()
+            if not ok:
+                break
+            frames.append(Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)))
+    finally:
+        capture.release()
     return frames
 
 
@@ -125,8 +149,8 @@ def cropped_pixels(image: Image.Image, size: int) -> np.ndarray:
     else:
         resized = (int(size * width / height), size)
     image = image.resize(resized, Image.Resampling.BICUBIC)
-    left = int(round((resized[0] - size) / 2.0))
-    top = int(round((resized[1] - size) / 2.0))
+    left = round((resized[0] - size) / 2.0)
+    top = round((resized[1] - size) / 2.0)
     return planar(image.crop((left, top, left + size, top + size)))
 
 
@@ -149,25 +173,40 @@ def planar(image: Image.Image) -> np.ndarray:
 
 
 def predict(settings: dict, model_dir: Path, frames: list[Image.Image]) -> dict:
+    import onnxruntime as ort
+
     sessions = {
-        name: ort.InferenceSession(str(model_dir / f"{name}.onnx"), providers=["CPUExecutionProvider"])
+        name: ort.InferenceSession(
+            str(model_dir / f"{name}.onnx"), providers=["CPUExecutionProvider"]
+        )
         for name in settings["model_bytes"]
     }
     size = settings["image_size"]
-    features = run_images(sessions["dinov2"], [cropped_pixels(frame, size) for frame in frames])
+    features = run_images(
+        sessions["dinov2"], [cropped_pixels(frame, size) for frame in frames]
+    )
     roi_scores = None
     if "roi" in sessions:
-        roi_scores = run_images(sessions["roi"], [letterboxed_pixels(frame, size) for frame in frames])
+        roi_scores = run_images(
+            sessions["roi"], [letterboxed_pixels(frame, size) for frame in frames]
+        )
 
     outputs = {}
     for name in settings["sources"]:
-        if name != ROI_SOURCE:
-            session = sessions[name]
-            values = session.run(None, {"features": features[np.newaxis]})
-            outputs[name] = dict(zip((output.name for output in session.get_outputs()), values))
+        if name == ROI_SOURCE:
+            continue
+        session = sessions[name]
+        values = session.run(None, {"features": features[np.newaxis]})
+        output_names = [output.name for output in session.get_outputs()]
+        outputs[name] = dict(zip(output_names, values))
 
+    return assemble_predictions(settings, outputs, roi_scores, len(frames))
+
+
+def assemble_predictions(settings, outputs, roi_scores, frame_count: int) -> dict:
+    """Read each label and threshold from the same branch in the release manifest."""
     names = settings["target_names"]
-    scores = np.zeros((len(frames), len(names)), dtype=np.float32)
+    scores = np.zeros((frame_count, len(names)), dtype=np.float32)
     thresholds = np.zeros(len(names), dtype=np.float32)
     for label, name in enumerate(names):
         source_name = settings["label_sources"][name]
@@ -179,9 +218,11 @@ def predict(settings: dict, model_dir: Path, frames: list[Image.Image]) -> dict:
         else:
             scores[:, label] = outputs[source_name]["label_scores"][:, column]
 
-    t0_scores = outputs[settings["t0_source"]]["t0_scores"].reshape(-1)
-    t0_present_score = float(outputs[settings["t0_presence_source"]]["t0_present"].reshape(-1)[0])
-    t0_index = t0_position(t0_scores, settings["sources"][settings["t0_source"]]["t0_prediction"])
+    location = settings["t0_source"]
+    presence = settings["t0_presence_source"]
+    t0_scores = outputs[location]["t0_scores"].reshape(-1)
+    t0_present_score = float(outputs[presence]["t0_present"].reshape(-1)[0])
+    t0_index = t0_position(t0_scores, settings["sources"][location]["t0_prediction"])
     return {
         "target_names": names,
         "scores": scores,
@@ -212,15 +253,24 @@ def t0_position(t0_scores: np.ndarray, mode: str) -> int:
 def print_summary(result: dict) -> None:
     frames = len(result["scores"])
     if result["t0_present"]:
-        print(f"t0 (acetic acid applied): frame {result['t0_frame']} "
-              f"(in recording, probability {result['t0_present_score']:.2f})")
+        print(
+            f"t0 (acetic acid applied): frame {result['t0_frame']} "
+            f"(in recording, probability {result['t0_present_score']:.2f})"
+        )
     else:
-        print(f"t0 (acetic acid applied): not in the recording "
-              f"(probability {result['t0_present_score']:.2f})")
+        print(
+            f"t0 (acetic acid applied): not in the recording "
+            f"(probability {result['t0_present_score']:.2f})"
+        )
     for label, name in enumerate(result["target_names"]):
         flagged = np.flatnonzero(result["flags"][:, label]) + 1
-        listed = ", ".join(map(str, flagged[:20])) + (", ..." if len(flagged) > 20 else "")
-        print(f"{name:12} {len(flagged):4d}/{frames} frames" + (f": {listed}" if listed else ""))
+        listed = ", ".join(map(str, flagged[:20])) + (
+            ", ..." if len(flagged) > 20 else ""
+        )
+        print(
+            f"{name:12} {len(flagged):4d}/{frames} frames"
+            + (f": {listed}" if listed else "")
+        )
 
 
 def write_csv(path: Path, result: dict) -> None:
@@ -236,7 +286,11 @@ def write_csv(path: Path, result: dict) -> None:
         for frame, (scores, flags) in enumerate(zip(result["scores"], result["flags"])):
             writer.writerow(
                 [frame + 1]
-                + [value for score, flag in zip(scores, flags) for value in (f"{score:.6f}", int(flag))]
+                + [
+                    value
+                    for score, flag in zip(scores, flags)
+                    for value in (f"{score:.6f}", int(flag))
+                ]
                 + [
                     f"{result['t0_scores'][frame]:.6f}",
                     int(frame + 1 == result["t0_frame"]),

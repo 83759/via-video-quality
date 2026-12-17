@@ -10,7 +10,7 @@ from unittest.mock import Mock
 import numpy as np
 from torch.utils.data import Dataset, Subset
 
-from data import FrameAnnotation, TARGET_NAMES, VideoAnnotation
+from data import TARGET_NAMES, FrameAnnotation, VideoAnnotation
 from methods.base import DatasetPredictions
 from testing import test as test_method
 
@@ -75,7 +75,9 @@ class TestingPipelineTests(unittest.TestCase):
         self.assertEqual(result.t0_metrics["mean_signed_error_frames"], -1)
         self.assertEqual(result.t0_metrics["early_rate"], 1.0)
         self.assertEqual(result.t0_metrics["late_rate"], 0.0)
-        predictions_csv = (self.output / "t0_predictions.csv").read_text(encoding="utf-8")
+        predictions_csv = (self.output / "t0_predictions.csv").read_text(
+            encoding="utf-8"
+        )
         self.assertIn("signed_error_frames", predictions_csv)
         self.assertIn("-1", predictions_csv)
         self.assertTrue((self.output / "t0_scores.csv").is_file())

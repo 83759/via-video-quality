@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 import numpy as np
 import torch
@@ -91,6 +90,11 @@ class VideoPredictions(Predictions):
 
 
 class VideoTCNMethod(TorchMethod):
+    """Fit a temporal CNN to cached features and restore its complete inference state."""
+
+    model_class = TemporalCNN
+    feature_size = 512
+    encoder_name = "ResNet18_Weights.IMAGENET1K_V1"
     use_cudnn = False
 
     def __init__(
@@ -102,7 +106,7 @@ class VideoTCNMethod(TorchMethod):
         threshold,
         device: torch.device,
         kernel_size: int = 3,
-        past_steps: Optional[int] = None,
+        past_steps: int | None = None,
         padding_mode: str = "zeros",
         use_temporal_diff: bool = False,
         t0_prediction: str = "argmax",
@@ -110,7 +114,7 @@ class VideoTCNMethod(TorchMethod):
         self.t0_prediction = validate_t0_prediction_mode(t0_prediction)
         self.architecture = normalize_temporal_architecture(
             {
-                "feature_size": 512,
+                "feature_size": self.feature_size,
                 "width": width,
                 "dilations": tuple(dilations),
                 "dropout": dropout,
@@ -122,7 +126,7 @@ class VideoTCNMethod(TorchMethod):
             }
         )
         super().__init__(
-            TemporalCNN(**self.architecture),
+            self.model_class(**self.architecture),
             target_names=TARGET_NAMES,
             image_size=(224, 224),
             threshold=threshold,
@@ -171,7 +175,7 @@ class VideoTCNMethod(TorchMethod):
                 "state_dict": self.model.state_dict(),
                 "threshold": self.threshold,
                 "target_names": self.target_names,
-                "encoder": "ResNet18_Weights.IMAGENET1K_V1",
+                "encoder": self.encoder_name,
                 "t0_prediction": self.t0_prediction,
             },
             path,
@@ -182,7 +186,10 @@ class VideoTCNMethod(TorchMethod):
         self._restore_checkpoint(checkpoint)
 
     def _restore_checkpoint(self, checkpoint: dict) -> None:
-        if normalize_temporal_architecture(checkpoint["architecture"]) != self.architecture:
+        if (
+            normalize_temporal_architecture(checkpoint["architecture"])
+            != self.architecture
+        ):
             raise ValueError(
                 "Checkpoint temporal architecture does not match the method"
             )

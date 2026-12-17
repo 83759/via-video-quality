@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from experiments.cnn.experiment import build_method
+from experiments.cnn.architecture import build_method
 from experiments.common import (
     check_checkpoint_split,
     create_run_dir,
@@ -13,14 +13,16 @@ from experiments.common import (
 from methods.frame_pipeline import FramePipeline
 from testing import test
 
-
 CHECKPOINT = Path("best_cnn.pt")
 BATCH_SIZE = 64
 NUM_WORKERS = 0
 
 
 def run(
-    dataset_config: dict, checkpoint_path: Path = CHECKPOINT, *, final_test: bool = False
+    dataset_config: dict,
+    checkpoint_path: Path = CHECKPOINT,
+    *,
+    final_test: bool = False,
 ):
     require_final_test(final_test)
     method = build_method()

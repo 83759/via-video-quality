@@ -12,6 +12,7 @@ from experiments.common import (
     evaluate_run,
     evaluation_settings,
     load_dataset,
+    positive_weights,
     save_settings,
     save_splits,
     split_cases,
@@ -114,15 +115,8 @@ def _save_run_settings(
 
 
 def _weighted_bce(train_set, class_weight_power: float) -> nn.BCEWithLogitsLoss:
-    train_targets = targets(train_set)
-    positive_counts = train_targets.sum(dim=0)
-    negative_counts = len(train_targets) - positive_counts
-
-    positive_counts = positive_counts.clamp(min=1)
-    negative_counts = negative_counts.clamp(min=1)
-    positive_weights = (negative_counts / positive_counts).pow(class_weight_power)
-
-    return nn.BCEWithLogitsLoss(pos_weight=positive_weights)
+    weights = positive_weights(targets(train_set), power=class_weight_power)
+    return nn.BCEWithLogitsLoss(pos_weight=weights)
 
 
 def _fit_and_tune(

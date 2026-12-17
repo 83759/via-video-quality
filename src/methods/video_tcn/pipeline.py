@@ -16,6 +16,37 @@ from methods.video_tcn.features import extract_video_features
 from methods.video_tcn.method import select_t0_positions
 
 
+def video_features(
+    dataset,
+    *,
+    encoder,
+    device,
+    cache_dir,
+    batch_size,
+    num_workers,
+    previous: VideoFeatures | None = None,
+) -> VideoFeatures:
+    """Encode only missing videos from the supplied partition, in canonical order."""
+    source, videos = video_records(dataset)
+    features = (
+        previous.features if previous is not None and previous.dataset is source else {}
+    )
+    missing = [video for video in videos if video.case_id not in features]
+    if missing:
+        indices = [index for video in missing for index in video.indices]
+        inputs = FrameInputs(Subset(source, indices), encoder.preprocess)
+        extracted = extract_video_features(
+            encoder,
+            inputs,
+            cache_dir=cache_dir,
+            batch_size=batch_size,
+            num_workers=num_workers,
+            device=device,
+        )
+        features.update(extracted)
+    return VideoFeatures(source, features, videos=videos)
+
+
 class VideoPipeline:
     def __init__(
         self, method, *, encoder, cache_dir: Path, batch_size: int, num_workers: int
@@ -25,29 +56,19 @@ class VideoPipeline:
         self.cache_dir = cache_dir
         self.batch_size = batch_size
         self.num_workers = num_workers
-        self._source = None
-        self._features = {}
+        self._cached: VideoFeatures | None = None
 
     def transform(self, dataset) -> VideoFeatures:
-        source, videos = video_records(dataset)
-        if source is not self._source:
-            self._source = source
-            self._features = {}
-
-        missing = [video for video in videos if video.case_id not in self._features]
-        if missing:
-            indices = [index for video in missing for index in video.indices]
-            inputs = FrameInputs(Subset(source, indices), self.encoder.preprocess)
-            features = extract_video_features(
-                self.encoder,
-                inputs,
-                cache_dir=self.cache_dir,
-                batch_size=self.batch_size,
-                num_workers=self.num_workers,
-                device=self.method.device,
-            )
-            self._features.update(features)
-        return VideoFeatures(source, self._features, videos=videos)
+        self._cached = video_features(
+            dataset,
+            encoder=self.encoder,
+            device=self.method.device,
+            cache_dir=self.cache_dir,
+            batch_size=self.batch_size,
+            num_workers=self.num_workers,
+            previous=self._cached,
+        )
+        return self._cached
 
     def predict(self, dataset) -> DatasetPredictions:
         videos = self.transform(dataset)

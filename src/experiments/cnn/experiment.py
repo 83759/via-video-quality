@@ -1,32 +1,27 @@
 """CNN experiment settings and architecture selection."""
 
-import torch
-
+from experiments.cnn import architecture
 from experiments.cnn_training import TrainingSettings, run_training
-from methods.cnn import CNNMethod
 
-
-IMAGE_SIZE = (224, 224)
+IMAGE_SIZE = architecture.IMAGE_SIZE
 BATCH_SIZE = 64
 MAX_DATA_WORKERS = 8
 NUM_EPOCHS = 5
 LEARNING_RATE = 1e-3
 WEIGHT_DECAY = 1e-4
 CLASS_WEIGHT_POWER = 0.5
-DROPOUT = 0.5
-PREDICTION_THRESHOLD = 0.5
+DROPOUT = architecture.DROPOUT
+PREDICTION_THRESHOLD = architecture.PREDICTION_THRESHOLD
 TRAIN_RATIO = 0.8
 SEED = 42
 
 
 def build_method(device=None):
-    if device is None:
-        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    return CNNMethod(
+    return architecture.build_method(
+        device,
         image_size=IMAGE_SIZE,
-        threshold=PREDICTION_THRESHOLD,
         dropout=DROPOUT,
-        device=device,
+        threshold=PREDICTION_THRESHOLD,
     )
 
 

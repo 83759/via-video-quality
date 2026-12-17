@@ -1,7 +1,5 @@
 """Assemble one prediction from several fitted pipelines, choosing a source per label."""
 
-from typing import Optional
-
 import numpy as np
 
 from data import TARGET_NAMES
@@ -16,12 +14,14 @@ class PerLabelPipeline:
         sources: dict,
         label_sources: dict[str, str],
         t0_source: str,
-        t0_presence_source: Optional[str] = None,
+        t0_presence_source: str | None = None,
     ):
         presence_source = t0_presence_source or t0_source
         if set(label_sources) != set(TARGET_NAMES):
             raise ValueError("Choose one source for every label")
-        if not set(label_sources.values()) | {t0_source, presence_source} <= set(sources):
+        if not set(label_sources.values()) | {t0_source, presence_source} <= set(
+            sources
+        ):
             raise ValueError("Every chosen source must be provided")
         self.sources = sources
         self.label_sources = label_sources
@@ -41,7 +41,9 @@ class PerLabelPipeline:
         labels = np.empty((len(identifiers), len(TARGET_NAMES)), dtype=np.int64)
         for column, label in enumerate(TARGET_NAMES):
             source = predictions[self.label_sources[label]]
-            rows = {identifier: row for row, identifier in enumerate(source.identifiers)}
+            rows = {
+                identifier: row for row, identifier in enumerate(source.identifiers)
+            }
             order = [rows[identifier] for identifier in identifiers]
             source_column = source.target_names.index(label)
             scores[:, column] = source.scores[order, source_column]

@@ -1,17 +1,16 @@
 """Frozen image encoder and temporal convolutions with two prediction heads."""
 
-from typing import NamedTuple, Optional
+from typing import NamedTuple
 
 import torch
 from torch import nn
 from torch.nn import functional as F
 from torchvision.models import ResNet18_Weights, resnet18
 
-
 PADDING_MODES = ("zeros", "replicate")
 
 
-def resolve_past_steps(kernel_size: int, past_steps: Optional[int] = None) -> int:
+def resolve_past_steps(kernel_size: int, past_steps: int | None = None) -> int:
     """Validate TCN kernel geometry and return the number of past taps."""
     if kernel_size < 1 or kernel_size % 2 == 0:
         raise ValueError("kernel_size must be a positive odd integer")
@@ -52,7 +51,7 @@ class TemporalBlock(nn.Module):
         dropout: float,
         kernel_size: int = 3,
         *,
-        past_steps: Optional[int] = None,
+        past_steps: int | None = None,
         padding_mode: str = "zeros",
     ):
         super().__init__()
@@ -83,7 +82,9 @@ class TemporalBlock(nn.Module):
             parts.append(features)
             if self.right_pad > 0:
                 parts.append(
-                    features.new_zeros(features.shape[0], features.shape[1], self.right_pad)
+                    features.new_zeros(
+                        features.shape[0], features.shape[1], self.right_pad
+                    )
                 )
             padded = torch.cat(parts, dim=2)
         else:
@@ -101,7 +102,7 @@ class TemporalCNN(nn.Module):
         dropout: float,
         num_labels: int,
         kernel_size: int = 3,
-        past_steps: Optional[int] = None,
+        past_steps: int | None = None,
         padding_mode: str = "zeros",
         use_temporal_diff: bool = False,
     ):
@@ -128,7 +129,9 @@ class TemporalCNN(nn.Module):
         self.quality_head = nn.Conv1d(width, num_labels, kernel_size=1)
         self.t0_head = nn.Conv1d(width, 1, kernel_size=1)
 
-    def encode_sequence(self, features: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+    def encode_sequence(
+        self, features: torch.Tensor, mask: torch.Tensor
+    ) -> torch.Tensor:
         """Encode padded sequences into masked temporal hidden features (B, C, T)."""
         # Mask after every block: padded positions must never send information back.
         temporal_mask = mask.unsqueeze(1)

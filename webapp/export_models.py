@@ -1,7 +1,7 @@
 """Export a fitted dinov2_final run to ONNX models for the phone web app.
 
 The app runs the final model's fixed sources (FINAL_LABEL_SOURCES in
-experiments/dinov2_final/experiment.py): each label comes from its source with
+experiments/dinov2_final/sources.py): each label comes from its source with
 that source's validation-tuned threshold (or those given with --thresholds), t0 from the t0 location model, and
 whether t0 is in the recording from t0_event. Writes to webapp/models/:
 
@@ -40,7 +40,7 @@ from torch.nn import functional as F
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from data import TARGET_NAMES  # noqa: E402
-from experiments.dinov2_final.experiment import (  # noqa: E402
+from experiments.dinov2_final.sources import (  # noqa: E402
     final_selection,
     require_no_segmentation,
 )
@@ -53,7 +53,6 @@ from methods.dinov2_tcn.model import (  # noqa: E402
     DINOV2_MEAN,
     DINOV2_STD,
 )
-
 
 FRAMES = 120
 OPSET = 17
@@ -95,7 +94,9 @@ class ROIExport(nn.Module):
         self.model = method.model
 
     def forward(self, images: torch.Tensor) -> torch.Tensor:
-        scores = (self.model(images).sigmoid() + self.model(images.flip(-1)).sigmoid()) / 2
+        scores = (
+            self.model(images).sigmoid() + self.model(images.flip(-1)).sigmoid()
+        ) / 2
         return scores[:, 0]
 
 
@@ -153,7 +154,9 @@ def main():
     temporal = {}
     for name in sorted(needed & set(TEMPORAL_SOURCES)):
         filename, method_class, _ = TEMPORAL_SOURCES[name]
-        temporal[name] = method_class.from_checkpoint(args.run / filename, device=device)
+        temporal[name] = method_class.from_checkpoint(
+            args.run / filename, device=device
+        )
     roi = None
     if ROI_SOURCE in needed:
         roi = ROIMethod(device=device)
@@ -181,7 +184,9 @@ def main():
         )
     for name, method in temporal.items():
         presence = name == PRESENCE_SOURCE
-        output_names = ["label_scores", "t0_scores"] + (["t0_present"] if presence else [])
+        output_names = ["label_scores", "t0_scores"] + (
+            ["t0_present"] if presence else []
+        )
         export_model(
             TemporalExport(method.model, presence=presence),
             (torch.randn(1, FRAMES, method.architecture["feature_size"]),),
@@ -197,14 +202,18 @@ def main():
 
     check_against_pytorch(args.output, encoder, roi, temporal)
     if args.thresholds is not None:
-        override_thresholds(json.loads(args.thresholds.read_text()), label_sources, temporal, roi)
+        override_thresholds(
+            json.loads(args.thresholds.read_text()), label_sources, temporal, roi
+        )
 
     model_names = sorted(path.stem for path in args.output.glob("*.onnx"))
     sources = {
         name: {
             "features": TEMPORAL_SOURCES[name][2],
             "target_names": list(method.target_names),
-            "thresholds": np.asarray(method.threshold, dtype=float).reshape(-1).tolist(),
+            "thresholds": np.asarray(method.threshold, dtype=float)
+            .reshape(-1)
+            .tolist(),
             "t0_prediction": method.t0_prediction,
         }
         for name, method in temporal.items()
@@ -248,7 +257,9 @@ def override_thresholds(chosen: dict, label_sources: dict, temporal: dict, roi) 
             values = np.resize(values, len(method.target_names))
             values[list(method.target_names).index(label)] = threshold
             method.threshold = values.tolist()
-    temporal[PRESENCE_SOURCE].t0_presence_threshold = float(chosen["t0_presence_threshold"])
+    temporal[PRESENCE_SOURCE].t0_presence_threshold = float(
+        chosen["t0_presence_threshold"]
+    )
 
 
 def model_version(model_dir: Path, model_names: list[str]) -> str:
@@ -262,7 +273,9 @@ def model_version(model_dir: Path, model_names: list[str]) -> str:
 def sample_images(count: int, size: int) -> torch.Tensor:
     """Smooth random images, closer to camera frames than per-pixel noise."""
     coarse = torch.rand(count, 3, 14, 14) * 255
-    return F.interpolate(coarse, size=(size, size), mode="bilinear", align_corners=False)
+    return F.interpolate(
+        coarse, size=(size, size), mode="bilinear", align_corners=False
+    )
 
 
 def normalized(images: torch.Tensor) -> torch.Tensor:
@@ -297,19 +310,25 @@ def export_model(
 
 
 @torch.inference_mode()
-def check_against_pytorch(model_dir: Path, encoder: DINOv2Encoder, roi, temporal: dict) -> None:
+def check_against_pytorch(
+    model_dir: Path, encoder: DINOv2Encoder, roi, temporal: dict
+) -> None:
     """Run one short video through the exported models and through PyTorch.
 
     Features are compared relative to their largest value; scores, which are
     probabilities, are compared directly.
     """
     sessions = {
-        path.stem: onnxruntime.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+        path.stem: onnxruntime.InferenceSession(
+            str(path), providers=["CPUExecutionProvider"]
+        )
         for path in model_dir.glob("*.onnx")
     }
 
     def run(name, **inputs):
-        return sessions[name].run(None, {key: value.numpy() for key, value in inputs.items()})
+        return sessions[name].run(
+            None, {key: value.numpy() for key, value in inputs.items()}
+        )
 
     squares = sample_images(CHECK_FRAMES, DINOV2_IMAGE_SIZE)
     letterboxed = sample_images(CHECK_FRAMES, DINOV2_IMAGE_SIZE).round()

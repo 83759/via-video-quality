@@ -16,7 +16,7 @@ from PIL import Image, ImageFilter
 from torch import nn
 from torch.utils.data import DataLoader, Subset
 
-from data import CervixQualityDataset, TARGET_NAMES, select_test_cases
+from data import TARGET_NAMES, CervixQualityDataset, select_test_cases
 from experiments.common import (
     case_ids,
     check_checkpoint_split,
@@ -26,9 +26,9 @@ from experiments.common import (
     targets,
 )
 from methods.base import Predictions
-from methods.frame_pipeline import FramePipeline
 from methods.branched_cnn import BranchedCNNMethod
 from methods.cnn import CNNMethod
+from methods.frame_pipeline import FramePipeline
 from methods.laplacian.method import LaplacianMethod
 from testing import evaluate
 from testing import test as evaluate_test_set
@@ -267,8 +267,7 @@ class WorkflowTests(unittest.TestCase):
         np.testing.assert_allclose(restored.predict(images).scores, expected.scores)
 
     def test_cnn_releases_training_workers_before_testing(self):
-        from experiments import common
-        from experiments import cnn_training
+        from experiments import cnn_training, common
         from experiments.cnn import experiment
 
         existing_workers = {child.pid for child in multiprocessing.active_children()}
@@ -481,13 +480,17 @@ class WorkflowTests(unittest.TestCase):
             )
             panels = stack.enter_context(
                 patch.object(
-                    explain, "plot_attribution_panel", wraps=explain.plot_attribution_panel
+                    explain,
+                    "plot_attribution_panel",
+                    wraps=explain.plot_attribution_panel,
                 )
             )
             stack.enter_context(
                 patch(
                     "experiments.common.test",
-                    side_effect=AssertionError("Saliency must not evaluate test by default"),
+                    side_effect=AssertionError(
+                        "Saliency must not evaluate test by default"
+                    ),
                 )
             )
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))

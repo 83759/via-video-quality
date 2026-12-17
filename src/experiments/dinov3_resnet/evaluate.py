@@ -24,7 +24,6 @@ from methods.dinov3_resnet import (
 )
 from testing import test
 
-
 CHECKPOINT = Path("best_temporal.pt")
 FEATURE_CACHE = Path("results/features/dinov3")
 IMAGE_CACHE = Path("results/features/resnet18_frames")
@@ -34,7 +33,10 @@ EXAMS_FILE = "annotations_exams.csv"
 
 
 def run(
-    dataset_config: dict, checkpoint_path: Path = CHECKPOINT, *, final_test: bool = False
+    dataset_config: dict,
+    checkpoint_path: Path = CHECKPOINT,
+    *,
+    final_test: bool = False,
 ):
     require_final_test(final_test)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")

@@ -6,12 +6,10 @@ end-to-end encoder finetuning.
 """
 
 import sys
-from pathlib import Path
 
 import numpy as np
 import torch
 from PIL import Image
-from torch import nn
 from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import DataLoader, Dataset
 from tqdm import tqdm
@@ -133,20 +131,14 @@ class DINOv2VideoPipeline:
                     for i in range(0, len(images), chunk_size)
                 ]
                 features = torch.cat(chunks, dim=0).unsqueeze(0)
-                mask = torch.ones(
-                    features.shape[:2], dtype=torch.bool, device=device
-                )
+                mask = torch.ones(features.shape[:2], dtype=torch.bool, device=device)
                 logits = self.method.model(features, mask)
                 scores = logits.quality[0].sigmoid().cpu().numpy()
                 t0_probs = logits.t0[0].softmax(dim=0).cpu().numpy()
 
-                frame_numbers = [
-                    source.samples[fi].frame_index for fi in video.indices
-                ]
+                frame_numbers = [source.samples[fi].frame_index for fi in video.indices]
                 scores_list.append(scores)
-                labels_list.append(
-                    (scores >= self.method.threshold).astype(np.int64)
-                )
+                labels_list.append((scores >= self.method.threshold).astype(np.int64))
                 identifiers.extend((video.case_id, f) for f in frame_numbers)
                 t0_dict[video.case_id] = frame_numbers[int(t0_probs.argmax())]
                 t0_scores_list.append(t0_probs)

@@ -18,13 +18,13 @@ from pathlib import Path
 
 import torch
 from torch import nn
-
 from torchvision.models import ResNet18_Weights
 
 from experiments.common import (
     create_run_dir,
     development_validation_cases,
     load_dataset,
+    positive_weights,
     save_settings,
     save_splits,
     split_by_cases,
@@ -85,15 +85,21 @@ def run(dataset_config: dict, *, split: str, final_test: bool = False):
         dataset, split, train_ratio=TRAIN_RATIO, seed=SEED, n_folds=N_FOLDS
     )
     train_frames, validation_frames = split_by_cases(dataset.train, validation_cases)
-    save_splits(output_dir / "splits.csv", train=train_frames, validation=validation_frames)
+    save_splits(
+        output_dir / "splits.csv", train=train_frames, validation=validation_frames
+    )
     save_settings(
         output_dir / "settings.json",
         {"split": split, "n_folds": N_FOLDS, "seed": SEED, "cnn_epochs": CNN_EPOCHS},
     )
 
     _run_resnet_tcn(
-        dataset, validation_cases, validation_frames,
-        device=device, num_workers=num_workers, output_dir=output_dir / "resnet_tcn",
+        dataset,
+        validation_cases,
+        validation_frames,
+        device=device,
+        num_workers=num_workers,
+        output_dir=output_dir / "resnet_tcn",
     )
 
     frames = ResizedFrames(CNN_IMAGE_SIZE)
@@ -105,42 +111,78 @@ def run(dataset_config: dict, *, split: str, final_test: bool = False):
         num_workers=num_workers,
         device=device,
     )
-    for name, method_class in (("simple_cnn", CNNMethod), ("branched_cnn", BranchedCNNMethod)):
+    for name, method_class in (
+        ("simple_cnn", CNNMethod),
+        ("branched_cnn", BranchedCNNMethod),
+    ):
         torch.manual_seed(SEED)
         method = method_class(
-            image_size=CNN_IMAGE_SIZE, threshold=INITIAL_THRESHOLD, dropout=CNN_DROPOUT, device=device
+            image_size=CNN_IMAGE_SIZE,
+            threshold=INITIAL_THRESHOLD,
+            dropout=CNN_DROPOUT,
+            device=device,
         )
         _run_cnn(
-            name, method, images, train_frames, validation_frames,
-            num_workers=num_workers, output_dir=output_dir / name,
+            name,
+            method,
+            images,
+            train_frames,
+            validation_frames,
+            num_workers=num_workers,
+            output_dir=output_dir / name,
         )
 
 
-def _run_cnn(name, method, images, train_frames, validation_frames, *, num_workers, output_dir: Path):
+def _run_cnn(
+    name,
+    method,
+    images,
+    train_frames,
+    validation_frames,
+    *,
+    num_workers,
+    output_dir: Path,
+):
     output_dir.mkdir(parents=True, exist_ok=True)
-    pipeline = CachedFramePipeline(method, images, batch_size=CNN_BATCH_SIZE, num_workers=num_workers)
-    train_targets = targets(train_frames)
-    positives = train_targets.sum(dim=0).clamp(min=1)
-    negatives = (len(train_targets) - train_targets.sum(dim=0)).clamp(min=1)
-    criterion = nn.BCEWithLogitsLoss(pos_weight=(negatives / positives).pow(CLASS_WEIGHT_POWER))
+    pipeline = CachedFramePipeline(
+        method, images, batch_size=CNN_BATCH_SIZE, num_workers=num_workers
+    )
+    weights = positive_weights(targets(train_frames), power=CLASS_WEIGHT_POWER)
+    criterion = nn.BCEWithLogitsLoss(pos_weight=weights)
     validation_loader = pipeline.loader(validation_frames)
     history = method.fit(
         pipeline.loader(train_frames, shuffle=True),
         validation_loader,
         optimizer=torch.optim.Adam(
-            method.model.parameters(), lr=CNN_LEARNING_RATE, weight_decay=CNN_WEIGHT_DECAY
+            method.model.parameters(),
+            lr=CNN_LEARNING_RATE,
+            weight_decay=CNN_WEIGHT_DECAY,
         ),
         criterion=criterion,
         num_epochs=CNN_EPOCHS[name],
         checkpoint_path=output_dir / "best.pt",
     )
     save_settings(output_dir / "history.json", history)
-    save_settings(output_dir / "thresholds.json", tune_thresholds(method, validation_loader))
-    evaluate(pipeline, validation_frames, output_dir=output_dir, split_name=name, make_plots=False)
+    save_settings(
+        output_dir / "thresholds.json", tune_thresholds(method, validation_loader)
+    )
+    evaluate(
+        pipeline,
+        validation_frames,
+        output_dir=output_dir,
+        split_name=name,
+        make_plots=False,
+    )
 
 
 def _run_resnet_tcn(
-    dataset, validation_cases, validation_frames, *, device, num_workers, output_dir: Path
+    dataset,
+    validation_cases,
+    validation_frames,
+    *,
+    device,
+    num_workers,
+    output_dir: Path,
 ):
     output_dir.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(SEED)
@@ -165,7 +207,9 @@ def _run_resnet_tcn(
         pipeline.loader(train_set, batch_size=VIDEO_BATCH_SIZE, shuffle=True),
         pipeline.loader(validation_set, batch_size=VIDEO_BATCH_SIZE, shuffle=False),
         optimizer=torch.optim.Adam(
-            method.model.parameters(), lr=TCN_LEARNING_RATE, weight_decay=TCN_WEIGHT_DECAY
+            method.model.parameters(),
+            lr=TCN_LEARNING_RATE,
+            weight_decay=TCN_WEIGHT_DECAY,
         ),
         criterion=build_loss(
             train_set, class_weight_power=CLASS_WEIGHT_POWER, t0_weight=TCN_T0_WEIGHT
@@ -179,4 +223,10 @@ def _run_resnet_tcn(
         output_dir / "thresholds.json",
         tune_thresholds(method, validation_set, input_key="features"),
     )
-    evaluate(pipeline, validation_frames, output_dir=output_dir, split_name="resnet_tcn", make_plots=False)
+    evaluate(
+        pipeline,
+        validation_frames,
+        output_dir=output_dir,
+        split_name="resnet_tcn",
+        make_plots=False,
+    )

@@ -50,11 +50,7 @@ def save_t0_evaluation(
             writer.writerow([case_id, frame, float(score)])
 
     signed_errors = np.array(
-        [
-            row["signed_error_frames"]
-            for row in rows
-            if row["target_frame"] is not None
-        ]
+        [row["signed_error_frames"] for row in rows if row["target_frame"] is not None]
     )
     metrics = _event_metrics(signed_errors, rows=rows)
     (output_dir / "t0_metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
@@ -110,8 +106,12 @@ def _presence_metrics(rows: list[dict]) -> dict:
         "presence_precision": float(precision),
         "presence_recall": float(recall),
         "presence_f1": float(f1),
-        "presence_roc_auc": float(roc_auc_score(y_true, y_score)) if has_both else float("nan"),
-        "presence_ap": float(average_precision_score(y_true, y_score)) if has_both else float("nan"),
+        "presence_roc_auc": float(roc_auc_score(y_true, y_score))
+        if has_both
+        else float("nan"),
+        "presence_ap": float(average_precision_score(y_true, y_score))
+        if has_both
+        else float("nan"),
         "all_videos_exact_accuracy": float(np.mean(exact_all)),
     }
 

@@ -19,7 +19,7 @@ from PIL import Image
 from torch import nn
 
 import main
-from data import CervixQualityDataset, TARGET_NAMES
+from data import TARGET_NAMES, CervixQualityDataset
 from experiments import common
 from experiments.common import case_ids, load_split
 from methods.frame_pipeline import FrameInputs
@@ -127,7 +127,9 @@ class DevelopmentTests(unittest.TestCase):
             self.threshold_cases.append(cases)
             return select(method, validation, **options)
 
-        stack.enter_context(patch.object(module, "tune_thresholds", side_effect=checked))
+        stack.enter_context(
+            patch.object(module, "tune_thresholds", side_effect=checked)
+        )
 
     def guard_final_test(self, stack, checkpoint, final_test, *, completed=None):
         evaluate_test = common.test
@@ -190,13 +192,18 @@ class DevelopmentTests(unittest.TestCase):
             self.guard_frames(stack)
             self.guard_selection(stack, cnn_training)
             self.guard_final_test(stack, checkpoint, final_test)
-            stack.enter_context(patch.multiple(
-                module, IMAGE_SIZE=(16, 16), NUM_EPOCHS=1,
-                BATCH_SIZE=4, MAX_DATA_WORKERS=0,
-            ))
-            stack.enter_context(patch.object(
-                cnn_training, "create_run_dir", return_value=self.output
-            ))
+            stack.enter_context(
+                patch.multiple(
+                    module,
+                    IMAGE_SIZE=(16, 16),
+                    NUM_EPOCHS=1,
+                    BATCH_SIZE=4,
+                    MAX_DATA_WORKERS=0,
+                )
+            )
+            stack.enter_context(
+                patch.object(cnn_training, "create_run_dir", return_value=self.output)
+            )
             method, _, result = module.run({"root": self.root}, final_test=final_test)
             restored = module.build_method(device=torch.device("cpu"))
             restored.load(checkpoint)
@@ -226,25 +233,33 @@ class DevelopmentTests(unittest.TestCase):
         saved_checkpoint = checkpoint.read_bytes()
         with contextlib.ExitStack() as stack:
             self.guard_frames(stack)
-            stack.enter_context(patch(
-                "methods.torch_method.TorchMethod.fit",
-                side_effect=AssertionError("Checkpoint evaluation must not retrain"),
-            ))
-            stack.enter_context(patch(
-                "experiments.thresholds.select_thresholds",
-                side_effect=AssertionError("Checkpoint evaluation must not tune thresholds"),
-            ))
-            stack.enter_context(patch.object(
-                evaluate, "create_run_dir", return_value=destination
-            ))
+            stack.enter_context(
+                patch(
+                    "methods.torch_method.TorchMethod.fit",
+                    side_effect=AssertionError(
+                        "Checkpoint evaluation must not retrain"
+                    ),
+                )
+            )
+            stack.enter_context(
+                patch(
+                    "experiments.thresholds.select_thresholds",
+                    side_effect=AssertionError(
+                        "Checkpoint evaluation must not tune thresholds"
+                    ),
+                )
+            )
+            stack.enter_context(
+                patch.object(evaluate, "create_run_dir", return_value=destination)
+            )
             self.allow_test = True
             result = evaluate.run(
                 {"root": self.root}, checkpoint_path=checkpoint, final_test=True
             )
         self.assertEqual(checkpoint.read_bytes(), saved_checkpoint)
-        thresholds = torch.load(
-            checkpoint, map_location="cpu", weights_only=True
-        )["threshold"]
+        thresholds = torch.load(checkpoint, map_location="cpu", weights_only=True)[
+            "threshold"
+        ]
         np.testing.assert_array_equal(
             result.predictions, (result.scores >= thresholds).astype(np.int64)
         )
@@ -254,7 +269,10 @@ class DevelopmentTests(unittest.TestCase):
         self.assertTrue(settings["final_test"])
 
     def run_temporal(self, final_test, *, tuning, family="resnet"):
-        with temporal_modules(family) as (video, search), contextlib.ExitStack() as stack:
+        with (
+            temporal_modules(family) as (video, search),
+            contextlib.ExitStack() as stack,
+        ):
             module = search if tuning else video
             dino = family == "dinov2"
             checkpoint = self.output / (
@@ -262,27 +280,39 @@ class DevelopmentTests(unittest.TestCase):
             )
             completed = [] if tuning else None
             self.guard_frames(stack)
-            self.guard_selection(stack, module)
+            from experiments.video_tcn import training
+
+            self.guard_selection(stack, training)
             self.guard_final_test(stack, checkpoint, final_test, completed=completed)
-            stack.enter_context(patch.object(
-                module, "DINOv2Encoder" if dino else "ResNet18Encoder",
-                return_value=FixtureEncoder(384 if dino else 512),
-            ))
-            stack.enter_context(patch.object(
-                module, "create_run_dir", return_value=self.output
-            ))
-            stack.enter_context(patch.multiple(
-                module, DILATIONS=(1, 2), MAX_DATA_WORKERS=0,
-                FEATURE_CACHE=self.root / "cache",
-            ))
+            stack.enter_context(
+                patch.object(
+                    module,
+                    "DINOv2Encoder" if dino else "ResNet18Encoder",
+                    return_value=FixtureEncoder(384 if dino else 512),
+                )
+            )
+            stack.enter_context(
+                patch.object(module, "create_run_dir", return_value=self.output)
+            )
+            stack.enter_context(
+                patch.multiple(
+                    module,
+                    DILATIONS=(1, 2),
+                    MAX_DATA_WORKERS=0,
+                    FEATURE_CACHE=self.root / "cache",
+                )
+            )
             if tuning:
-                stack.enter_context(patch.multiple(
-                    module, MAX_EPOCHS=1,
-                    CANDIDATES=(
-                        module.Candidate(4, 0.1, 1e-3, 1e-4),
-                        module.Candidate(8, 0.1, 1e-3, 1e-4),
-                    ),
-                ))
+                stack.enter_context(
+                    patch.multiple(
+                        module,
+                        MAX_EPOCHS=1,
+                        CANDIDATES=(
+                            module.Candidate(4, 0.1, 1e-3, 1e-4),
+                            module.Candidate(8, 0.1, 1e-3, 1e-4),
+                        ),
+                    )
+                )
                 trial = module._run_trial
 
                 def ranked_trial(*args, **options):
@@ -291,11 +321,13 @@ class DevelopmentTests(unittest.TestCase):
                     completed.append(row)
                     return row
 
-                stack.enter_context(patch.object(
-                    module, "_run_trial", side_effect=ranked_trial
-                ))
+                stack.enter_context(
+                    patch.object(module, "_run_trial", side_effect=ranked_trial)
+                )
             else:
-                stack.enter_context(patch.multiple(module, NUM_EPOCHS=1, HIDDEN_WIDTH=4))
+                stack.enter_context(
+                    patch.multiple(module, NUM_EPOCHS=1, HIDDEN_WIDTH=4)
+                )
             method, _, result = module.run({"root": self.root}, final_test=final_test)
             self.assert_outputs(result, final_test, checkpoint)
             self.assertEqual(len(self.threshold_cases), 2 if tuning else 1)
@@ -343,23 +375,33 @@ class DevelopmentTests(unittest.TestCase):
             destination.mkdir()
             with contextlib.ExitStack() as stack:
                 self.guard_frames(stack)
-                stack.enter_context(patch.object(
-                    evaluate, "DINOv2Encoder", return_value=FixtureEncoder(384)
-                ))
-                stack.enter_context(patch.object(
-                    evaluate, "create_run_dir", return_value=destination
-                ))
-                stack.enter_context(patch.object(
-                    evaluate, "FEATURE_CACHE", self.root / "eval_cache"
-                ))
-                stack.enter_context(patch(
-                    "methods.torch_method.TorchMethod.fit",
-                    side_effect=AssertionError("Checkpoint evaluation must not retrain"),
-                ))
-                stack.enter_context(patch(
-                    "experiments.thresholds.select_thresholds",
-                    side_effect=AssertionError("Evaluation must not tune thresholds"),
-                ))
+                stack.enter_context(
+                    patch.object(
+                        evaluate, "DINOv2Encoder", return_value=FixtureEncoder(384)
+                    )
+                )
+                stack.enter_context(
+                    patch.object(evaluate, "create_run_dir", return_value=destination)
+                )
+                stack.enter_context(
+                    patch.object(evaluate, "FEATURE_CACHE", self.root / "eval_cache")
+                )
+                stack.enter_context(
+                    patch(
+                        "methods.torch_method.TorchMethod.fit",
+                        side_effect=AssertionError(
+                            "Checkpoint evaluation must not retrain"
+                        ),
+                    )
+                )
+                stack.enter_context(
+                    patch(
+                        "experiments.thresholds.select_thresholds",
+                        side_effect=AssertionError(
+                            "Evaluation must not tune thresholds"
+                        ),
+                    )
+                )
                 with self.assertRaisesRegex(ValueError, "--final-test"):
                     evaluate.run({"root": self.root}, checkpoint_path=checkpoint)
                 self.allow_test = True
@@ -367,9 +409,9 @@ class DevelopmentTests(unittest.TestCase):
                     {"root": self.root}, checkpoint_path=checkpoint, final_test=True
                 )
             self.assertEqual(checkpoint.read_bytes(), before)
-            threshold = torch.load(
-                checkpoint, map_location="cpu", weights_only=True
-            )["threshold"]
+            threshold = torch.load(checkpoint, map_location="cpu", weights_only=True)[
+                "threshold"
+            ]
             np.testing.assert_array_equal(
                 result.predictions, (result.scores >= threshold).astype(np.int64)
             )
@@ -381,9 +423,9 @@ class DevelopmentTests(unittest.TestCase):
 
         with contextlib.ExitStack() as stack:
             self.guard_frames(stack)
-            stack.enter_context(patch.object(
-                experiment, "create_run_dir", return_value=self.output
-            ))
+            stack.enter_context(
+                patch.object(experiment, "create_run_dir", return_value=self.output)
+            )
             experiment.run({"root": self.root})
         with (self.output / "predictions.csv").open() as source:
             self.assertEqual(

@@ -1,7 +1,7 @@
 """Common prediction contracts for tensor methods and dataset pipelines."""
 
 from dataclasses import dataclass, field
-from typing import Optional, Protocol
+from typing import Protocol
 
 import numpy as np
 import torch
@@ -28,9 +28,9 @@ class DatasetPredictions(Predictions):
     target_names: tuple[str, ...]
     identifiers: list[tuple[str, int]]
     t0: dict[str, int] = field(default_factory=dict)
-    t0_scores: Optional[np.ndarray] = None
-    t0_present: Optional[dict[str, bool]] = None
-    t0_present_scores: Optional[dict[str, float]] = None
+    t0_scores: np.ndarray | None = None
+    t0_present: dict[str, bool] | None = None
+    t0_present_scores: dict[str, float] | None = None
 
 
 class Method(Protocol):

@@ -5,7 +5,6 @@ import torch
 from experiments.cnn_training import TrainingSettings, run_training
 from methods.branched_cnn import BranchedCNNMethod
 
-
 IMAGE_SIZE = (224, 224)
 BATCH_SIZE = 64
 MAX_DATA_WORKERS = 8

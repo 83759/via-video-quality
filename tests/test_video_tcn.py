@@ -16,16 +16,16 @@ from torch import nn
 from torch.utils.data import DataLoader, Subset
 from torchvision.models import ResNet18_Weights, resnet18
 
-from data import CervixQualityDataset, TARGET_NAMES, read_t0_annotations
+from data import TARGET_NAMES, CervixQualityDataset, read_t0_annotations
 from experiments.common import case_ids, check_checkpoint_split
-from methods.video_tcn.features import extract_video_features
 from experiments.video_tcn.loss import VideoLoss
 from methods.video_tcn import ResNet18Encoder, VideoTCNMethod
+from methods.video_tcn.data import VideoFeatures, pad_videos
+from methods.video_tcn.features import extract_video_features
 from methods.video_tcn.method import select_t0_positions
 from methods.video_tcn.model import TemporalCNN, VideoLogits, resolve_past_steps
-from testing import evaluate
 from methods.video_tcn.pipeline import VideoPipeline
-from methods.video_tcn.data import VideoFeatures, pad_videos
+from testing import evaluate
 
 
 class FixtureEncoder(nn.Module):
@@ -325,6 +325,7 @@ class VideoTests(unittest.TestCase):
 
     def test_tuning_tests_only_the_selected_checkpoint_after_all_trials(self):
         from experiments import common
+        from experiments.video_tcn import training
         from experiments.video_tcn_tune import experiment as tuning
 
         output = self.root / "tuning"
@@ -386,7 +387,9 @@ class VideoTests(unittest.TestCase):
                 patch.object(VideoPipeline, "transform", new=checked_transform)
             )
             threshold_selection = stack.enter_context(
-                patch.object(tuning, "tune_thresholds", wraps=tuning.tune_thresholds)
+                patch.object(
+                    training, "tune_thresholds", wraps=training.tune_thresholds
+                )
             )
             final_test = stack.enter_context(
                 patch.object(common, "test", wraps=common.test)
@@ -427,6 +430,7 @@ class VideoTests(unittest.TestCase):
 
     def test_complete_experiment_keeps_test_videos_out_of_threshold_selection(self):
         from experiments.video_tcn import experiment as video_tcn
+        from experiments.video_tcn import training
 
         output = self.root / "run"
         output.mkdir()
@@ -451,7 +455,7 @@ class VideoTests(unittest.TestCase):
             )
             select = stack.enter_context(
                 patch.object(
-                    video_tcn, "tune_thresholds", wraps=video_tcn.tune_thresholds
+                    training, "tune_thresholds", wraps=training.tune_thresholds
                 )
             )
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
@@ -589,7 +593,9 @@ class VideoTests(unittest.TestCase):
         self.assertEqual(restored_legacy.architecture["padding_mode"], "zeros")
         self.assertFalse(restored_legacy.architecture["use_temporal_diff"])
 
-    def test_replicate_padding_and_temporal_diff_preserve_mask_and_shift_equivariance(self):
+    def test_replicate_padding_and_temporal_diff_preserve_mask_and_shift_equivariance(
+        self,
+    ):
         model = TemporalCNN(
             feature_size=8,
             width=4,
@@ -652,14 +658,20 @@ class VideoTests(unittest.TestCase):
         mask = torch.ones(1, 6, dtype=torch.bool)
         t0 = torch.tensor([1])
         quality = torch.zeros(1, 6, 5, requires_grad=True)
-        near_logits = torch.tensor([[-5.0, -5.0, 5.0, -5.0, -5.0, -5.0]], requires_grad=True)
-        far_logits = torch.tensor([[-5.0, -5.0, -5.0, -5.0, -5.0, 5.0]], requires_grad=True)
+        near_logits = torch.tensor(
+            [[-5.0, -5.0, 5.0, -5.0, -5.0, -5.0]], requires_grad=True
+        )
+        far_logits = torch.tensor(
+            [[-5.0, -5.0, -5.0, -5.0, -5.0, 5.0]], requires_grad=True
+        )
         near_loss = criterion(VideoLogits(quality, near_logits), targets, t0, mask)
         far_loss = criterion(VideoLogits(quality, far_logits), targets, t0, mask)
         self.assertLess(near_loss.item(), far_loss.item())
 
         # Missing-t0 batch with quality_weight=0 still supports backward cleanly.
-        unlabelled = criterion(VideoLogits(quality, near_logits), targets, torch.tensor([-1]), mask)
+        unlabelled = criterion(
+            VideoLogits(quality, near_logits), targets, torch.tensor([-1]), mask
+        )
         unlabelled.backward()
 
         probs = torch.tensor([[0.40, 0.05, 0.10, 0.45]])

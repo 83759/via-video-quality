@@ -7,12 +7,10 @@ augmentation. The number of trainable final blocks is chosen by ROI validation
 loss on the checkpoint run's own development split.
 """
 
-import csv
 import shutil
 from pathlib import Path
 
 import torch
-from torch import nn
 from torchvision.transforms import v2
 
 from experiments.common import (
@@ -21,15 +19,16 @@ from experiments.common import (
     create_run_dir,
     evaluate_run,
     evaluation_settings,
-    load_dataset,
     load_split,
+    load_video_dataset,
+    save_rows,
     save_settings,
 )
+from experiments.roi_training import roi_loss, roi_optimizer
 from experiments.thresholds import tune_thresholds
 from experiments.video_tcn.training import configure_workers
 from methods.dinov2_roi import DINOv2ROIPipeline, ROIMethod
 from methods.dinov2_tcn import DINOv2Encoder, DINOv2TCNMethod
-
 
 TRAINABLE_BLOCKS = (0, 2, 4, 12)
 BACKBONE_LEARNING_RATE = 1e-5
@@ -59,7 +58,12 @@ AUGMENTATION = v2.Compose(
 )
 
 
-def run(dataset_config: dict, checkpoint_path: Path = None, *, final_test: bool = False):
+def run(
+    dataset_config: dict,
+    checkpoint_path: Path | None = None,
+    *,
+    final_test: bool = False,
+):
     if checkpoint_path is None:
         raise ValueError("dinov2_tcn_roi requires --checkpoint for a fitted dinov2_tcn")
     checkpoint_path = Path(checkpoint_path)
@@ -73,12 +77,14 @@ def run(dataset_config: dict, checkpoint_path: Path = None, *, final_test: bool 
         {
             **evaluation_settings(final_test),
             "temporal_checkpoint": checkpoint_path,
-            **{name.lower(): value for name, value in globals().items() if name.isupper()},
+            **{
+                name.lower(): value
+                for name, value in globals().items()
+                if name.isupper()
+            },
         },
     )
-    dataset = load_dataset(dataset_config, exams_file=EXAMS_FILE)
-    if not dataset.exams_file.is_file():
-        raise FileNotFoundError(f"Exam annotations not found: {dataset.exams_file}")
+    dataset = load_video_dataset(dataset_config, exams_file=EXAMS_FILE)
 
     # Reuse the temporal run's split so its validation videos stay unseen.
     splits_path = check_checkpoint_split(dataset, checkpoint_path)
@@ -105,12 +111,14 @@ def run(dataset_config: dict, checkpoint_path: Path = None, *, final_test: bool 
     validation_loader = pipeline.frame_loader(
         features, validation_cases, batch_size=FRAME_BATCH_SIZE
     )
-    criterion = nn.BCEWithLogitsLoss(pos_weight=_positive_weight(train_loader))
+    criterion = roi_loss(train_loader, power=CLASS_WEIGHT_POWER)
 
     trials = []
     methods = []
     for trainable_blocks in TRAINABLE_BLOCKS:
-        print(f"Training ROI branch with {trainable_blocks} trainable blocks", flush=True)
+        print(
+            f"Training ROI branch with {trainable_blocks} trainable blocks", flush=True
+        )
         torch.manual_seed(SEED)
         method = ROIMethod(
             trainable_blocks=trainable_blocks,
@@ -121,7 +129,12 @@ def run(dataset_config: dict, checkpoint_path: Path = None, *, final_test: bool 
         history = method.fit(
             train_loader,
             validation_loader,
-            optimizer=_optimizer(method),
+            optimizer=roi_optimizer(
+                method,
+                head_lr=HEAD_LEARNING_RATE,
+                backbone_lr=BACKBONE_LEARNING_RATE,
+                weight_decay=WEIGHT_DECAY,
+            ),
             criterion=criterion,
             num_epochs=MAX_EPOCHS,
             checkpoint_path=output_dir / "trials" / f"blocks_{trainable_blocks}.pt",
@@ -141,7 +154,7 @@ def run(dataset_config: dict, checkpoint_path: Path = None, *, final_test: bool 
     best = min(range(len(trials)), key=lambda i: trials[i]["validation_loss"])
     for index, trial in enumerate(trials):
         trial["selected"] = index == best
-    _save_trials(trials, output_dir / "trials.csv")
+    save_rows(output_dir / "trials.csv", trials)
     print(f"Selected {TRAINABLE_BLOCKS[best]} trainable blocks", flush=True)
 
     pipeline.roi_method = methods[best]
@@ -160,28 +173,3 @@ def run(dataset_config: dict, checkpoint_path: Path = None, *, final_test: bool 
         output_dir=output_dir,
         final_test=final_test,
     )
-
-
-def _optimizer(method: ROIMethod) -> torch.optim.Optimizer:
-    """Train the new head faster than the pretrained blocks."""
-    model = method.model
-    backbone = [p for p in model.backbone.parameters() if p.requires_grad]
-    groups = [{"params": model.head.parameters(), "lr": HEAD_LEARNING_RATE}]
-    if backbone:
-        groups.append({"params": backbone, "lr": BACKBONE_LEARNING_RATE})
-    return torch.optim.AdamW(groups, weight_decay=WEIGHT_DECAY)
-
-
-def _positive_weight(loader) -> torch.Tensor:
-    """Return (negatives / positives) ** CLASS_WEIGHT_POWER for ROI frames."""
-    targets = torch.cat([target for *_, target in loader.dataset])
-    positives = targets.sum().clamp(min=1)
-    negatives = (len(targets) - targets.sum()).clamp(min=1)
-    return (negatives / positives).pow(CLASS_WEIGHT_POWER).view(1)
-
-
-def _save_trials(trials: list[dict], path: Path) -> None:
-    with path.open("w", newline="", encoding="utf-8") as output:
-        writer = csv.DictWriter(output, fieldnames=list(trials[0]))
-        writer.writeheader()
-        writer.writerows(trials)

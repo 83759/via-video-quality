@@ -1,8 +1,7 @@
 """Joint frame-quality and t0 loss, with no contribution from padded frames."""
 
 import torch
-from torch import Tensor
-from torch import nn
+from torch import Tensor, nn
 from torch.nn import functional as F
 
 from methods.video_tcn.model import VideoLogits
@@ -57,12 +56,21 @@ class VideoLoss(nn.Module):
                 device=masked_logits.device,
                 dtype=masked_logits.dtype,
             ).unsqueeze(0)
-            weights = torch.exp(
-                -0.5 * ((positions - annotated_t0.unsqueeze(1)) / self.t0_gaussian_sigma) ** 2
-            ) * valid_mask
-            target_distribution = weights / weights.sum(dim=1, keepdim=True).clamp(min=1e-8)
+            weights = (
+                torch.exp(
+                    -0.5
+                    * ((positions - annotated_t0.unsqueeze(1)) / self.t0_gaussian_sigma)
+                    ** 2
+                )
+                * valid_mask
+            )
+            target_distribution = weights / weights.sum(dim=1, keepdim=True).clamp(
+                min=1e-8
+            )
             log_probs = masked_logits.log_softmax(dim=1)
-            safe_log_probs = torch.where(valid_mask, log_probs, torch.zeros_like(log_probs))
+            safe_log_probs = torch.where(
+                valid_mask, log_probs, torch.zeros_like(log_probs)
+            )
             ce = -(target_distribution * safe_log_probs).sum(dim=1)
         else:
             ce = F.cross_entropy(
@@ -106,7 +114,9 @@ class VideoLoss(nn.Module):
         # independent of how labelled and unlabelled videos are batched.
         event_loss = self._t0_losses(logits.t0, t0, mask)
         return {
-            "loss": (self.quality_weight * quality_loss + self.t0_weight * event_loss).mean(),
+            "loss": (
+                self.quality_weight * quality_loss + self.t0_weight * event_loss
+            ).mean(),
             "quality_loss": quality_loss.mean(),
             "t0_loss": event_loss.mean(),
         }

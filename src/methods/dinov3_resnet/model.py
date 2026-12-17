@@ -12,7 +12,6 @@ from torchvision.models import ResNet18_Weights, resnet18
 
 from methods.video_tcn.model import TemporalBlock
 
-
 DINOV3_MODEL = "vit_small_patch16_dinov3.lvd1689m"
 DINOV3_FEATURE_SIZE = 384
 ROI_COLUMN = 0  # Columns of the frame network's output.

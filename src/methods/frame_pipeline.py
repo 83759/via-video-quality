@@ -114,7 +114,9 @@ class ResizedFrames(torch.nn.Module):
 
     def preprocess(self, image: Image.Image) -> torch.Tensor:
         image = image.convert("RGB").resize(self.image_size, Image.Resampling.BILINEAR)
-        return torch.from_numpy(np.array(image, dtype=np.uint8, copy=True)).permute(2, 0, 1)
+        return torch.from_numpy(np.array(image, dtype=np.uint8, copy=True)).permute(
+            2, 0, 1
+        )
 
     def forward(self, images: torch.Tensor) -> torch.Tensor:
         return images
@@ -151,7 +153,9 @@ class CachedFrameInputs(Dataset):
 class CachedFramePipeline(FramePipeline):
     """FramePipeline reading cached images instead of decoding frames."""
 
-    def __init__(self, method: Method, images: dict, *, batch_size: int, num_workers: int = 0):
+    def __init__(
+        self, method: Method, images: dict, *, batch_size: int, num_workers: int = 0
+    ):
         super().__init__(method, batch_size=batch_size, num_workers=num_workers)
         self.images = images
 

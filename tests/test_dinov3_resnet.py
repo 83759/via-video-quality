@@ -133,16 +133,19 @@ class DINOv3ResNetTests(unittest.TestCase):
         self.addCleanup(os.chdir, working_dir)
         dataset_config = {"root": str(self.root)}
 
-        with contextlib.redirect_stdout(io.StringIO()), patch.multiple(
-            experiment,
-            DINOv3Encoder=FixtureEncoder,
-            FrameROIT0Method=untrained_frame_method,
-            KERNEL_SIZES=(3, 5),
-            BACKBONE_LEARNING_RATES=(1e-5, 1e-4),
-            TEMPORAL_MAX_EPOCHS=1,
-            FRAME_MAX_EPOCHS=1,
-            FRAME_VIDEOS_PER_STEP=2,
-            MAX_DATA_WORKERS=0,
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            patch.multiple(
+                experiment,
+                DINOv3Encoder=FixtureEncoder,
+                FrameROIT0Method=untrained_frame_method,
+                KERNEL_SIZES=(3, 5),
+                BACKBONE_LEARNING_RATES=(1e-5, 1e-4),
+                TEMPORAL_MAX_EPOCHS=1,
+                FRAME_MAX_EPOCHS=1,
+                FRAME_VIDEOS_PER_STEP=2,
+                MAX_DATA_WORKERS=0,
+            ),
         ):
             experiment.run(dataset_config)
 
@@ -156,10 +159,13 @@ class DINOv3ResNetTests(unittest.TestCase):
         self.assertTrue((run_dir / "validation/predictions.csv").is_file())
         self.assertFalse((run_dir / "test").exists())
 
-        with contextlib.redirect_stdout(io.StringIO()), patch.multiple(
-            evaluate,
-            DINOv3Encoder=FixtureEncoder,
-            MAX_DATA_WORKERS=0,
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            patch.multiple(
+                evaluate,
+                DINOv3Encoder=FixtureEncoder,
+                MAX_DATA_WORKERS=0,
+            ),
         ):
             with self.assertRaises(ValueError):
                 evaluate.run(dataset_config, run_dir / "best_temporal.pt")

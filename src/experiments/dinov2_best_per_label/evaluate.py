@@ -16,7 +16,7 @@ from experiments.common import (
     require_final_test,
     save_settings,
 )
-from experiments.dinov2_best_per_label.experiment import (
+from experiments.dinov2_best_per_label.sources import (
     EXAMS_FILE,
     MAX_DATA_WORKERS,
     build_sources,
@@ -42,7 +42,9 @@ def run(dataset_config: dict, checkpoint_path: Path, *, final_test: bool = False
     roi_method = ROIMethod(extra_features=len(MASK_STATISTICS), device=device)
     roi_method.load(checkpoint_path)
     sources = build_sources(
-        DINOv2CervixMethod.from_checkpoint(run_dir / "best_dinov2_cervix.pt", device=device),
+        DINOv2CervixMethod.from_checkpoint(
+            run_dir / "best_dinov2_cervix.pt", device=device
+        ),
         roi_method,
         device=device,
         num_workers=num_workers,
@@ -52,7 +54,11 @@ def run(dataset_config: dict, checkpoint_path: Path, *, final_test: bool = False
     output_dir = create_run_dir("dinov2_best_per_label_evaluate")
     save_settings(
         output_dir / "settings.json",
-        {"checkpoint": checkpoint_path, "final_test": final_test, "selection": selection},
+        {
+            "checkpoint": checkpoint_path,
+            "final_test": final_test,
+            "selection": selection,
+        },
     )
     pipeline = PerLabelPipeline(sources, selection["labels"], selection["t0"])
     return test(pipeline, dataset, output_dir=output_dir / "test")

@@ -17,7 +17,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from data import TARGET_NAMES
-from experiments.dinov2_final import evaluate, experiment
+from experiments.dinov2_final import evaluate, experiment, settings, sources
 from experiments.dinov2_final.augmentation import (
     ROI_AUGMENTATION_SPECS,
     augment_sequence_batch,
@@ -181,7 +181,12 @@ class DINOv2FinalUnitTests(unittest.TestCase):
 
         self.assertTrue(TorchMethod.use_cudnn)
         self.assertTrue(ROIMethod.use_cudnn)
-        for cls in (VideoTCNMethod, DINOv2TCNMethod, T0EventMethod, SequentialQualityMethod):
+        for cls in (
+            VideoTCNMethod,
+            DINOv2TCNMethod,
+            T0EventMethod,
+            SequentialQualityMethod,
+        ):
             self.assertFalse(cls.use_cudnn)
 
         method = T0EventMethod(
@@ -201,14 +206,16 @@ class DINOv2FinalUnitTests(unittest.TestCase):
                 "t0": torch.tensor([1]),
             }
         ]
-        with patch("torch.backends.cudnn.flags", wraps=torch.backends.cudnn.flags) as flags:
+        with patch(
+            "torch.backends.cudnn.flags", wraps=torch.backends.cudnn.flags
+        ) as flags:
             method._epoch(loader, criterion, optimizer)
             method.predict(torch.randn(4, 8))
         enabled_calls = [call.kwargs.get("enabled") for call in flags.call_args_list]
         self.assertEqual(enabled_calls, [False, False])
 
 
-class DINOv2FinalExperimentTests(unittest.TestCase):
+class FinalExperimentFixture(unittest.TestCase):
     def setUp(self):
         torch.manual_seed(42)
         torch.set_num_threads(1)
@@ -244,30 +251,48 @@ class DINOv2FinalExperimentTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_experiment_runs_validation_and_restores_for_final_test(self):
-        config = {"root": str(self.root)}
-        # The run must ignore the cervix U-Net even when its weights exist.
-        weights = self.root / "results/models/cervix_segmentation/resnet34_best_model.pth"
-        weights.parent.mkdir(parents=True)
-        weights.write_bytes(b"not loaded")
-        with contextlib.redirect_stdout(io.StringIO()), patch.multiple(
-            experiment,
-            DINOv2Encoder=fixture_encoder(384),
-            CV_SELECTED={
-                "quality_tcn": experiment.QualityCandidate(8, 3, 1e-3, 0.0, 0.02, 0.05),
-                "roi_branch": experiment.ROICandidate("rich", 2),
-                "t0_loc": experiment.T0LocCandidate(8, 5, 2, 1e-3, 0.0, 0.25, 1.0, 0.5),
-                "t0_event": experiment.T0Candidate(8, 5, 2, 1e-3, 0.0, 0.25, 1.0, 0.5, 0.5, 2),
-            },
+        encoder = patch.object(sources, "DINOv2Encoder", fixture_encoder(384))
+        encoder.start()
+        self.addCleanup(encoder.stop)
+        small_run = patch.multiple(
+            settings,
             DILATIONS=(1, 2),
             MAX_TEMPORAL_EPOCHS=1,
             MAX_ROI_EPOCHS=1,
             FRAME_BATCH_SIZE=4,
             MAX_DATA_WORKERS=0,
             TIMING_COLD_VIDEOS=1,
-        ), patch.multiple(
-            evaluate,
-            MAX_DATA_WORKERS=0,
+        )
+        small_run.start()
+        self.addCleanup(small_run.stop)
+
+
+class DINOv2FinalExperimentTests(FinalExperimentFixture):
+    def test_experiment_runs_validation_and_restores_for_final_test(self):
+        config = {"root": str(self.root)}
+        # The run must ignore the cervix U-Net even when its weights exist.
+        weights = (
+            self.root / "results/models/cervix_segmentation/resnet34_best_model.pth"
+        )
+        weights.parent.mkdir(parents=True)
+        weights.write_bytes(b"not loaded")
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            patch.multiple(
+                experiment,
+                CV_SELECTED={
+                    "quality_tcn": settings.QualityCandidate(
+                        8, 3, 1e-3, 0.0, 0.02, 0.05
+                    ),
+                    "roi_branch": settings.ROICandidate("rich", 2),
+                    "t0_loc": settings.T0LocCandidate(
+                        8, 5, 2, 1e-3, 0.0, 0.25, 1.0, 0.5
+                    ),
+                    "t0_event": settings.T0Candidate(
+                        8, 5, 2, 1e-3, 0.0, 0.25, 1.0, 0.5, 0.5, 2
+                    ),
+                },
+            ),
         ):
             experiment.run(config)
             (run_dir,) = (self.root / "results/experiments/dinov2_final").iterdir()
@@ -295,8 +320,8 @@ class DINOv2FinalExperimentTests(unittest.TestCase):
             self.assertNotIn("cervix_tcn", selection["validation"])
             self.assertFalse((run_dir / "best_cervix_tcn.pt").exists())
             self.assertNotIn("use_cervix", selection)
-            settings = json.loads((run_dir / "settings.json").read_text())
-            self.assertNotIn("use_cervix_segmentation", settings)
+            run_settings = json.loads((run_dir / "settings.json").read_text())
+            self.assertNotIn("use_cervix_segmentation", run_settings)
             self.assertFalse((self.root / "results/features/dinov2_cervix").exists())
 
             with self.assertRaises(ValueError):

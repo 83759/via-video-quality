@@ -13,7 +13,6 @@ from unittest.mock import patch
 from experiments.common import create_run_dir
 from submission_support import bash_executable, file_hashes, shell_path
 
-
 REPO = Path(__file__).resolve().parents[1]
 
 
@@ -22,7 +21,7 @@ class SubmissionRegressionTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        self.root = Path(self.temporary.name).resolve()
         self.local = self.root / "local workspace"
         self.remote_home = self.root / "remote home"
         self.work = self.remote_home / "remote work"
@@ -38,9 +37,14 @@ class SubmissionRegressionTests(unittest.TestCase):
                     with contextlib.redirect_stdout(io.StringIO()):
                         bundle = create_run_dir("cnn").resolve()
                 for name in (
-                    "settings.json", "history.json", "splits.csv", "best_cnn.pt",
-                    "test/predictions.csv", "test/metrics_summary.csv",
-                    "test/roc_curves.png", "test/confusion_matrices.png",
+                    "settings.json",
+                    "history.json",
+                    "splits.csv",
+                    "best_cnn.pt",
+                    "test/predictions.csv",
+                    "test/metrics_summary.csv",
+                    "test/roc_curves.png",
+                    "test/confusion_matrices.png",
                     "test/metrics_bar_chart.png",
                 ):
                     path = bundle / name
@@ -64,7 +68,7 @@ class SubmissionRegressionTests(unittest.TestCase):
         )
         self.harness = self.root / "offline.sh"
         self.harness.write_text(
-            r'''#!/usr/bin/env bash
+            r"""#!/usr/bin/env bash
 set -euo pipefail
 ssh() {
     local command="${!#}"
@@ -120,15 +124,22 @@ tar() {
 }
 export -f ssh tar
 exec bash "$TEST_SUBMIT_SCRIPT" "$@"
-''',
-            encoding="utf-8", newline="\n",
+""",
+            encoding="utf-8",
+            newline="\n",
         )
 
     def make_archive(self, job_id):
         result = subprocess.run(
-            [sys.executable, str(REPO / "scripts/remote_submit.py"),
-             "--download-results", str(self.work), job_id],
-            capture_output=True, check=True,
+            [
+                sys.executable,
+                str(REPO / "scripts/remote_submit.py"),
+                "--download-results",
+                str(self.work),
+                job_id,
+            ],
+            capture_output=True,
+            check=True,
         )
         (self.root / f"{job_id}.tar").write_bytes(result.stdout)
         (self.root / f"{job_id}.warning").write_bytes(result.stderr)
@@ -143,14 +154,30 @@ exec bash "$TEST_SUBMIT_SCRIPT" "$@"
             TEST_SUBMIT_SCRIPT=shell_path(REPO / "scripts/submit.sh"),
         )
         environment.update(overrides)
-        arguments = ["--resume", "101"] if resume else [
-            "main.py", "--batch", batch_script, "--config", "config.json"
-        ]
+        arguments = (
+            ["--resume", "101"]
+            if resume
+            else ["main.py", "--batch", batch_script, "--config", "config.json"]
+        )
         return subprocess.run(
-            [bash_executable(), shell_path(self.harness), *arguments,
-             "--env", "connection.env", "--remote-dir", "remote work",
-             "--log-dir", "custom logs", "--results-dir", "downloaded results"],
-            cwd=self.local, env=environment, capture_output=True, text=True, timeout=60,
+            [
+                bash_executable(),
+                shell_path(self.harness),
+                *arguments,
+                "--env",
+                "connection.env",
+                "--remote-dir",
+                "remote work",
+                "--log-dir",
+                "custom logs",
+                "--results-dir",
+                "downloaded results",
+            ],
+            cwd=self.local,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=60,
         )
 
     @property
@@ -163,11 +190,16 @@ exec bash "$TEST_SUBMIT_SCRIPT" "$@"
         self.assertEqual(file_hashes(downloaded), file_hashes(self.outputs["101"]))
         self.assertEqual(
             file_hashes(self.destination / "experiments"),
-            {f"cnn/{self.outputs['101'].name}/{name}": digest
-             for name, digest in file_hashes(self.outputs["101"]).items()},
+            {
+                f"cnn/{self.outputs['101'].name}/{name}": digest
+                for name, digest in file_hashes(self.outputs["101"]).items()
+            },
         )
         self.assertFalse(
-            (self.destination / self.outputs["202"].relative_to(self.work / "results")).exists()
+            (
+                self.destination
+                / self.outputs["202"].relative_to(self.work / "results")
+            ).exists()
         )
         self.assertEqual((self.destination / "job-id").read_text(), "101\n")
         self.assertTrue((self.destination / "job.json").is_file())
@@ -180,7 +212,9 @@ exec bash "$TEST_SUBMIT_SCRIPT" "$@"
         self.assertFalse((self.local / "best_cnn.pt").exists())
         self.assertFalse(list(self.destination.glob(".download.*")))
 
-    def test_submission_and_repeated_reconnect_recover_only_job_a_with_matching_hashes(self):
+    def test_submission_and_repeated_reconnect_recover_only_job_a_with_matching_hashes(
+        self,
+    ):
         for resume in (False, True, True):
             result = self.retrieve(resume=resume)
             self.assertEqual(result.returncode, 0, result.stderr)

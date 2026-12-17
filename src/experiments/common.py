@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
+from torch import Tensor
 from torch.utils.data import Subset
 
 from data import TARGET_NAMES, CervixQualityDataset
@@ -54,6 +55,31 @@ def load_dataset(dataset_config, transform=None, *, exams_file="annotations_exam
     )
 
 
+def load_video_dataset(dataset_config, *, exams_file):
+    """Training with t0 supervision requires the exam-level annotation export."""
+    dataset = load_dataset(dataset_config, exams_file=exams_file)
+    if not dataset.exams_file.is_file():
+        raise FileNotFoundError(f"Exam annotations not found: {dataset.exams_file}")
+    return dataset
+
+
+def positive_weights(targets: Tensor, *, power: float) -> Tensor:
+    """Weight each label by the training negative-to-positive ratio, guarding empty classes."""
+    positives = targets.sum(dim=0)
+    negatives = len(targets) - positives
+    return (negatives.clamp(min=1) / positives.clamp(min=1)).pow(power)
+
+
+def development_frames(dataset, cases: set[str]) -> Subset:
+    """Select the canonical frames of development videos, preserving frame order."""
+    indices = [
+        index
+        for index in dataset.train.indices
+        if dataset.samples[index].case_id in cases
+    ]
+    return Subset(dataset, indices)
+
+
 def case_ids(dataset) -> list[str]:
     if isinstance(dataset, Subset):
         parent_cases = case_ids(dataset.dataset)
@@ -77,12 +103,7 @@ def split_cases(dataset, *, train_ratio: float, seed: int):
     cutoff = int(train_ratio * len(cases))
     if not 0 < cutoff < len(cases):
         raise ValueError("The split must contain at least one case on each side")
-    train_cases = set(cases[:cutoff])
-    train_indices = [i for i, case in enumerate(sample_cases) if case in train_cases]
-    validation_indices = [
-        i for i, case in enumerate(sample_cases) if case not in train_cases
-    ]
-    return Subset(dataset, train_indices), Subset(dataset, validation_indices)
+    return split_by_cases(dataset, set(cases[cutoff:]))
 
 
 def development_folds(dataset, *, n_folds: int, seed: int) -> list[set[str]]:
@@ -128,8 +149,14 @@ def development_validation_cases(
     if split == "holdout":
         _, validation = split_cases(dataset.train, train_ratio=train_ratio, seed=seed)
         return set(case_ids(validation))
-    if split.startswith("fold") and split[4:].isdigit() and 1 <= int(split[4:]) <= n_folds:
-        return development_folds(dataset, n_folds=n_folds, seed=seed)[int(split[4:]) - 1]
+    if (
+        split.startswith("fold")
+        and split[4:].isdigit()
+        and 1 <= int(split[4:]) <= n_folds
+    ):
+        return development_folds(dataset, n_folds=n_folds, seed=seed)[
+            int(split[4:]) - 1
+        ]
     raise ValueError(f"Unknown development split: {split}")
 
 
@@ -210,6 +237,17 @@ def check_checkpoint_split(dataset, checkpoint_path: Path) -> Path:
 def save_settings(path: Path, settings: dict) -> None:
     """Record choices made in Python; this file is an output, not configuration."""
     path.write_text(json.dumps(settings, indent=2, default=str) + "\n")
+
+
+def save_rows(path: Path, rows: list[dict]) -> None:
+    """Write results in insertion order, including columns specific to later rows."""
+    if not rows:
+        return
+    fields = list(dict.fromkeys(key for row in rows for key in row))
+    with path.open("w", newline="", encoding="utf-8") as output:
+        writer = csv.DictWriter(output, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
 
 
 def save_splits(path: Path, **datasets) -> None:

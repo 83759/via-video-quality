@@ -1,6 +1,6 @@
 """Train and predict the ROI-only branch on cached uint8 frames."""
 
-from typing import Callable, Optional
+from collections.abc import Callable
 
 import numpy as np
 import torch
@@ -23,7 +23,7 @@ class ROIMethod(TorchMethod):
         extra_features: int = 0,
         threshold=0.5,
         device: torch.device,
-        augmentation: Optional[Callable] = None,
+        augmentation: Callable | None = None,
     ):
         super().__init__(
             ROIViT(
@@ -41,7 +41,7 @@ class ROIMethod(TorchMethod):
 
     @torch.inference_mode()
     def predict(
-        self, images: torch.Tensor, extra: Optional[torch.Tensor] = None
+        self, images: torch.Tensor, extra: torch.Tensor | None = None
     ) -> Predictions:
         """Average the scores of each frame and its horizontal mirror image."""
         self.model.eval()

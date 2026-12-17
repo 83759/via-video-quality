@@ -1,5 +1,7 @@
 """Submit or reconnect to a Slurm job and stream its logs over SSH."""
 
+from __future__ import annotations
+
 import hashlib
 import json
 import os
@@ -8,10 +10,10 @@ import subprocess
 import sys
 import tarfile
 import time
+from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
-from typing import BinaryIO, Callable, Optional
-
+from typing import BinaryIO
 
 JOB_POLL_INTERVAL = 15.0
 ACCOUNTING_ATTEMPTS = 3
@@ -37,7 +39,7 @@ class JobMonitor:
         self.next_poll = 0.0
         self.accounting_attempts = 0
 
-    def poll(self) -> Optional[int]:
+    def poll(self) -> int | None:
         now = time.monotonic()
         if now < self.next_poll:
             return None
@@ -143,7 +145,7 @@ def prepare_environment(work_dir: Path) -> Path:
 
 
 def stream_logs(
-    poll_exit_code: Callable[[], Optional[int]],
+    poll_exit_code: Callable[[], int | None],
     log_paths: list[Path],
 ) -> int:
     streams = {}
@@ -216,6 +218,24 @@ def write_results_archive(work_dir: Path, job_id: str, output: BinaryIO) -> None
             archive.add(source_path, arcname=archive_path)
 
 
+def resolve_log_dir(work_dir: Path, remote_log_dir: str) -> Path:
+    log_dir = Path(remote_log_dir).expanduser()
+    if not log_dir.is_absolute():
+        log_dir = work_dir / log_dir
+    return log_dir.resolve()
+
+
+def resume_job(remote_dir: str, remote_log_dir: str, job_id: str) -> int:
+    if not job_id.isascii() or not job_id.isdigit() or int(job_id) < 1:
+        raise ValueError("Job ID must be a positive integer")
+
+    log_dir = resolve_log_dir(Path(remote_dir).expanduser(), remote_log_dir)
+    print(job_id, flush=True)
+    monitor = JobMonitor(job_id)
+    log_paths = [log_dir / f"{job_id}.out", log_dir / f"{job_id}.err"]
+    return stream_logs(monitor.poll, log_paths)
+
+
 def main() -> int:
     if sys.argv[1:2] == ["--download-results"]:
         remote_dir, job_id = sys.argv[2:4]
@@ -223,18 +243,7 @@ def main() -> int:
         return 0
 
     if sys.argv[1:2] == ["--resume"]:
-        remote_dir, remote_log_dir, job_id = sys.argv[2:5]
-        if not job_id.isascii() or not job_id.isdigit() or int(job_id) < 1:
-            raise ValueError("Job ID must be a positive integer")
-
-        log_dir = Path(remote_log_dir).expanduser()
-        if not log_dir.is_absolute():
-            log_dir = Path(remote_dir).expanduser() / log_dir
-        log_dir = log_dir.resolve()
-        print(job_id, flush=True)
-        monitor = JobMonitor(job_id)
-        log_paths = [log_dir / f"{job_id}.out", log_dir / f"{job_id}.err"]
-        return stream_logs(monitor.poll, log_paths)
+        return resume_job(*sys.argv[2:5])
 
     (
         remote_dir,
@@ -249,16 +258,14 @@ def main() -> int:
     work_dir = Path(remote_dir).expanduser().resolve()
     os.chdir(work_dir)
 
-    log_dir = Path(remote_log_dir).expanduser()
-    if not log_dir.is_absolute():
-        log_dir = work_dir / log_dir
-    log_dir = log_dir.resolve()
+    log_dir = resolve_log_dir(work_dir, remote_log_dir)
     log_dir.mkdir(parents=True, exist_ok=True)
 
     if not python_bin:
         python_bin = str(prepare_environment(work_dir))
     elif "/" in python_bin or "\\" in python_bin:
-        python_bin = str(Path(python_bin).expanduser().resolve())
+        # Resolving the executable symlink would bypass the chosen virtual environment.
+        python_bin = str(Path(python_bin).expanduser().absolute())
 
     job_command = [
         str(work_dir / batch_name),

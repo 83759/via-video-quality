@@ -16,7 +16,6 @@ from methods.dinov3_resnet.model import (
 )
 from methods.torch_method import TorchMethod
 
-
 TEMPORAL_TARGETS = ("blurry", "reflections", "blood", "occlusion")
 FRAME_TARGETS = ("roi",)
 

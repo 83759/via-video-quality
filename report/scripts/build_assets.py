@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sys
+from itertools import pairwise
 from pathlib import Path
 
 import matplotlib
@@ -29,7 +30,13 @@ NAMES = {
     "dinov2_tcn": "DINOv2 + TCN",
     "final": "Task-Decoupled DINOv2-TCN",
 }
-SHORT = {"blurry": "Blur", "roi": "ROI abs.", "reflections": "Refl.", "blood": "Blood", "occlusion": "Occl."}
+SHORT = {
+    "blurry": "Blur",
+    "roi": "ROI abs.",
+    "reflections": "Refl.",
+    "blood": "Blood",
+    "occlusion": "Occl.",
+}
 STEP_NAMES = {
     ("simple_cnn", "branched_cnn"): "Simple $\\to$ Branched CNN",
     ("branched_cnn", "resnet_tcn"): "Branched CNN $\\to$ ResNet+TCN",
@@ -59,7 +66,12 @@ def dataset_table() -> str:
         r" & & & \multicolumn{5}{c}{\% of frames (videos)} & videos \\",
         r"\midrule",
     ]
-    for name, label in (("train", "Train"), ("validation", "Val."), ("test", "Test"), ("all", "All")):
+    for name, label in (
+        ("train", "Train"),
+        ("validation", "Val."),
+        ("test", "Test"),
+        ("all", "All"),
+    ):
         split = stats["splits"][name]
         cells = [
             f"{100 * p / split['frames']:.1f}\\,\\% ({v})"
@@ -68,7 +80,8 @@ def dataset_table() -> str:
         if name == "all":
             rows.append(r"\midrule")
         rows.append(
-            f"{label} & {split['videos']} & {split['frames']:,} & " + " & ".join(cells)
+            f"{label} & {split['videos']} & {split['frames']:,} & "
+            + " & ".join(cells)
             + f" & {split['t0_visible']} \\\\"
         )
     rows += [r"\bottomrule", r"\end{tabular}"]
@@ -87,7 +100,10 @@ def _cv(cv: dict, model: str, key: str, digits: int = 2, interval: bool = True) 
         return "--"
     if not interval:
         return fmt(entry["mean"], digits)
-    low, high = entry["mean"] - entry["ci95_half_width"], entry["mean"] + entry["ci95_half_width"]
+    low, high = (
+        entry["mean"] - entry["ci95_half_width"],
+        entry["mean"] + entry["ci95_half_width"],
+    )
     return f"{fmt(entry['mean'], digits)} {{\\scriptsize[{fmt(low, digits)}, {fmt(high, digits)}]}}"
 
 
@@ -100,8 +116,10 @@ def main_table(comparison: dict) -> str:
     rows = [
         r"\begin{tabular}{@{}l|ccc|cc@{}}",
         r"\toprule",
-        r" & \multicolumn{3}{c|}{5-fold CV: macro score, mean [95\% CI]}"
-        r" & \multicolumn{2}{c}{CV: $t_0$ error (frames)} \\",
+        (
+            r" & \multicolumn{3}{c|}{5-fold CV: macro score, mean [95\% CI]}"
+            r" & \multicolumn{2}{c}{CV: $t_0$ error (frames)} \\"
+        ),
         r"Model & AUC & AP & F1 & MAE & max \\",
         r"\midrule",
     ]
@@ -110,7 +128,10 @@ def main_table(comparison: dict) -> str:
             continue
         cells = [_cv(cv, model, key) for key in ("macro_auc", "macro_ap", "macro_f1")]
         worst = cv.get(model, {}).get("t0_max_error")
-        cells += [_cv(cv, model, "t0_mae", interval=False), str(int(max(worst["folds"]))) if worst else "--"]
+        cells += [
+            _cv(cv, model, "t0_mae", interval=False),
+            str(int(max(worst["folds"]))) if worst else "--",
+        ]
         rows.append(f"{_name(model)} & " + " & ".join(cells) + r" \\")
     rows += [r"\bottomrule", r"\end{tabular}"]
     return "\n".join(rows)
@@ -129,23 +150,36 @@ def steps_table(comparison: dict) -> str:
 
     def cell(items, first, second, metric, key):
         for item in items:
-            if item["from"] == first and item["to"] == second and item["metric"] == metric:
+            if (
+                item["from"] == first
+                and item["to"] == second
+                and item["metric"] == metric
+            ):
                 return f"{item[key]:+.3f} ({_p(item['p'])})"
         return "--"
 
     for first, second in COMPARISON_STEPS:
-        cells = [cell(cv_tests, first, second, m, "mean_difference") for m in ("macro_auc", "macro_ap", "t0_mae")]
+        cells = [
+            cell(cv_tests, first, second, m, "mean_difference")
+            for m in ("macro_auc", "macro_ap", "t0_mae")
+        ]
         rows.append(f"{STEP_NAMES[(first, second)]} & " + " & ".join(cells) + r" \\")
     rows += [r"\bottomrule", r"\end{tabular}"]
     return "\n".join(rows)
 
 
 def _p(value: float) -> str:
-    return "$<$0.001" if value < 0.001 else f"{value:.3f}" if value < 0.01 else f"{value:.2f}"
+    return (
+        "$<$0.001"
+        if value < 0.001
+        else f"{value:.3f}"
+        if value < 0.01
+        else f"{value:.2f}"
+    )
 
 
 def test_table(comparison: dict) -> str:
-    """The final model on the test videos, with thresholds from the validation split."""
+    """The final model on the test videos, with thresholds from the CV folds."""
     record = comparison["splits"]["test"]["models"]["final"]
     metrics, t0 = record["metrics"], record["t0"]
     without = comparison["splits"]["test"]["roi_without_top_video"]
@@ -173,16 +207,25 @@ def per_label_table(comparison: dict) -> str:
     rows = [
         r"\begin{tabular}{@{}l" + "c" * len(LABELS) + r"@{}}",
         r"\toprule",
-        "Model & " + " & ".join(SHORT[l] for l in LABELS) + r" \\",
+        "Model & " + " & ".join(SHORT[label] for label in LABELS) + r" \\",
         r"\midrule",
     ]
-    for metric, title in (("auc", "ROC-AUC"), ("ap", "Average precision"), ("f1", "F1 (fitted threshold)")):
-        rows.append(f"\\multicolumn{{{len(LABELS) + 1}}}{{@{{}}l}}{{\\emph{{{title}}}}} \\\\")
+    for metric, title in (
+        ("auc", "ROC-AUC"),
+        ("ap", "Average precision"),
+        ("f1", "F1 (fitted threshold)"),
+    ):
+        rows.append(
+            f"\\multicolumn{{{len(LABELS) + 1}}}{{@{{}}l}}{{\\emph{{{title}}}}} \\\\"
+        )
         for model in MODELS:
             if model in cv:
                 rows.append(
                     f"{NAMES[model]} & "
-                    + " & ".join(_cv(cv, model, f"{l}_{metric}", interval=False) for l in LABELS)
+                    + " & ".join(
+                        _cv(cv, model, f"{label}_{metric}", interval=False)
+                        for label in LABELS
+                    )
                     + r" \\"
                 )
     rows += [r"\bottomrule", r"\end{tabular}"]
@@ -192,19 +235,24 @@ def per_label_table(comparison: dict) -> str:
 def calibration_table(manifest: dict, manifest_dir: Path) -> str:
     """Share of truly positive frames by score bin, pooled over the CV folds' validation videos."""
     base = (manifest_dir / manifest["base"]).resolve()
-    frames = [load_frames(manifest["splits"][f"fold{k}"]["final"], base) for k in range(1, 6)]
+    frames = [
+        load_frames(manifest["splits"][f"fold{k}"]["final"], base) for k in range(1, 6)
+    ]
     targets = np.vstack([f[1] for f in frames])
     scores = np.vstack([f[2] for f in frames])
     edges = (0.0, 0.1, 0.3, 0.5, 0.7, 0.9, 1.0)
     rows = [
         r"\begin{tabular}{@{}l" + "c" * len(LABELS) + r"@{}}",
         r"\toprule",
-        "Score & " + " & ".join(SHORT[l] for l in LABELS) + r" \\",
+        "Score & " + " & ".join(SHORT[label] for label in LABELS) + r" \\",
         r"\midrule",
     ]
-    for low, high in zip(edges[:-1], edges[1:]):
+    for low, high in pairwise(edges):
         inside = (scores >= low) & ((scores < high) if high < 1 else (scores <= high))
-        cells = [f"{100 * targets[inside[:, j], j].mean():.0f}\\,\\%" for j in range(len(LABELS))]
+        cells = [
+            f"{100 * targets[inside[:, j], j].mean():.0f}\\,\\%"
+            for j in range(len(LABELS))
+        ]
         rows.append(f"{low:.1f}--{high:.1f} & " + " & ".join(cells) + r" \\")
     rows += [r"\bottomrule", r"\end{tabular}"]
     return "\n".join(rows)
@@ -218,9 +266,30 @@ def fold_figure(comparison: dict, path: Path) -> None:
     fig, axis = plt.subplots(figsize=(3.4, 1.5))
     x = np.arange(len(models))
     for fold in range(values.shape[1]):
-        axis.plot(x, values[:, fold], color="#b8b8b8", lw=0.9, marker="o", ms=2.5, zorder=1)
-    axis.plot(x, values.mean(axis=1), color="#C0592B", lw=1.8, marker="o", ms=4, zorder=2, label="mean of 5 folds")
-    axis.set_xticks(x, [NAMES[m].replace(" + ", "\n+ ").replace(" CNN", "\nCNN").replace("Task-Decoupled DINOv2-TCN", "Task-Decoupled\nDINOv2-TCN") for m in models], fontsize=6.5)
+        axis.plot(
+            x, values[:, fold], color="#b8b8b8", lw=0.9, marker="o", ms=2.5, zorder=1
+        )
+    axis.plot(
+        x,
+        values.mean(axis=1),
+        color="#C0592B",
+        lw=1.8,
+        marker="o",
+        ms=4,
+        zorder=2,
+        label="mean of 5 folds",
+    )
+    axis.set_xticks(
+        x,
+        [
+            NAMES[m]
+            .replace(" + ", "\n+ ")
+            .replace(" CNN", "\nCNN")
+            .replace("Task-Decoupled DINOv2-TCN", "Task-Decoupled\nDINOv2-TCN")
+            for m in models
+        ],
+        fontsize=6.5,
+    )
     axis.set_ylabel("Macro AP", fontsize=7)
     axis.tick_params(axis="y", labelsize=6.5)
     axis.plot([], [], color="#b8b8b8", lw=0.9, marker="o", ms=2.5, label="one fold")
@@ -244,8 +313,13 @@ def roc_figure(manifest: dict, manifest_dir: Path, path: Path) -> None:
         scores = np.vstack([frames[2] for frames in loaded])
         for column, axis in enumerate(axes):
             fpr, tpr, _ = roc_curve(targets[:, column], scores[:, column])
-            axis.plot(fpr, tpr, color=COLORS[model], lw=1.1 if model != "final" else 1.6,
-                      label=NAMES[model])
+            axis.plot(
+                fpr,
+                tpr,
+                color=COLORS[model],
+                lw=1.1 if model != "final" else 1.6,
+                label=NAMES[model],
+            )
     for column, axis in enumerate(axes):
         axis.plot([0, 1], [0, 1], color="#cccccc", lw=0.6, ls="--")
         axis.set_title(SHORT[LABELS[column]], fontsize=8)
@@ -254,8 +328,15 @@ def roc_figure(manifest: dict, manifest_dir: Path, path: Path) -> None:
         axis.set_aspect("equal")
     axes[0].set_ylabel("True positive rate", fontsize=7)
     handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=len(labels), fontsize=7, frameon=False,
-               bbox_to_anchor=(0.5, -0.04))
+    fig.legend(
+        handles,
+        labels,
+        loc="lower center",
+        ncol=len(labels),
+        fontsize=7,
+        frameon=False,
+        bbox_to_anchor=(0.5, -0.04),
+    )
     fig.tight_layout(rect=(0, 0.1, 1, 1), w_pad=0.4)
     fig.savefig(path, bbox_inches="tight", metadata={"CreationDate": None})
 
@@ -274,7 +355,9 @@ def main() -> None:
     (ROOT / "tables/per_label.tex").write_text(per_label_table(comparison) + "\n")
     (ROOT / "tables/steps.tex").write_text(steps_table(comparison) + "\n")
     (ROOT / "tables/test.tex").write_text(test_table(comparison) + "\n")
-    (ROOT / "tables/calibration.tex").write_text(calibration_table(manifest, manifest_path.parent) + "\n")
+    (ROOT / "tables/calibration.tex").write_text(
+        calibration_table(manifest, manifest_path.parent) + "\n"
+    )
     roc_figure(manifest, manifest_path.parent, ROOT / "figures/roc_validation.pdf")
     fold_figure(comparison, ROOT / "figures/folds.pdf")
 

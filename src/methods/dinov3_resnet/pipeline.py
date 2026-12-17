@@ -43,7 +43,9 @@ class DINOv3ResNetPipeline:
         )
         self._images = {}
 
-    def image_loader(self, video_features, cases=None, *, batch_size=None, shuffle=False):
+    def image_loader(
+        self, video_features, cases=None, *, batch_size=None, shuffle=False
+    ):
         """Yield cached frames of complete videos.
 
         Without batch_size, each item is one video. With batch_size, the frames

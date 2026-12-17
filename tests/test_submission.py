@@ -16,7 +16,6 @@ from unittest.mock import patch
 from experiments.common import create_run_dir
 from submission_support import bash_executable, shell_path
 
-
 REPOSITORY = Path(__file__).resolve().parents[1]
 
 
@@ -84,7 +83,9 @@ class SubmissionTests(unittest.TestCase):
                         archive.extractfile((relative / name).as_posix()).read(),
                         (run / name).read_bytes(),
                     )
-            self.assertNotIn(other.relative_to("results").as_posix(), archive.getnames())
+            self.assertNotIn(
+                other.relative_to("results").as_posix(), archive.getnames()
+            )
             self.assertNotIn("stale.png", archive.getnames())
 
     def test_local_runs_do_not_create_a_job_mapping(self):
@@ -134,10 +135,13 @@ class SubmissionTests(unittest.TestCase):
         self.destination = self.root / "downloaded results" / "314"
         self.environment = dict(
             os.environ,
-            PATH=os.pathsep.join([
-                str(self.binary_dir), str(Path(bash_executable()).parent),
-                os.environ["PATH"],
-            ]),
+            PATH=os.pathsep.join(
+                [
+                    str(self.binary_dir),
+                    str(Path(bash_executable()).parent),
+                    os.environ["PATH"],
+                ]
+            ),
             PYTHONPATH=str(REPOSITORY / "src"),
             FIXTURE_BASH=bash_executable(),
         )
@@ -157,9 +161,12 @@ class SubmissionTests(unittest.TestCase):
                 "        super().__init__(command, *args, **kwargs)\n"
                 "subprocess.Popen = FixturePopen\n"
             )
-            self.environment["PYTHONPATH"] = os.pathsep.join([
-                str(shim), str(REPOSITORY / "src"),
-            ])
+            self.environment["PYTHONPATH"] = os.pathsep.join(
+                [
+                    str(shim),
+                    str(REPOSITORY / "src"),
+                ]
+            )
 
     def install_command(self, name, fixture):
         source = REPOSITORY / "tests" / "fixtures" / fixture
@@ -178,8 +185,10 @@ class SubmissionTests(unittest.TestCase):
         command = [
             bash_executable(),
             shell_path(REPOSITORY / "scripts" / "submit.sh"),
-            *[shell_path(argument) if Path(argument).exists() else argument
-              for argument in arguments],
+            *[
+                shell_path(argument) if Path(argument).exists() else argument
+                for argument in arguments
+            ],
             "--env",
             shell_path(self.config),
             "--results-dir",
@@ -189,8 +198,12 @@ class SubmissionTests(unittest.TestCase):
         ]
         if not use_config_paths:
             command.extend(
-                ["--remote-dir", shell_path(self.remote),
-                 "--log-dir", shell_path(self.logs)]
+                [
+                    "--remote-dir",
+                    shell_path(self.remote),
+                    "--log-dir",
+                    shell_path(self.logs),
+                ]
             )
         return subprocess.run(
             command,

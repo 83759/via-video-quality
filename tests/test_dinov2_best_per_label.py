@@ -16,9 +16,9 @@ from PIL import Image
 from torch import nn
 from torch.nn import functional as F
 
-from data import CervixQualityDataset, TARGET_NAMES
+from data import TARGET_NAMES, CervixQualityDataset
 from experiments.common import save_splits, split_cases
-from experiments.dinov2_best_per_label import evaluate, experiment
+from experiments.dinov2_best_per_label import evaluate, experiment, sources
 from methods.base import DatasetPredictions
 from methods.dinov2_cervix.model import (
     DINOV2_FEATURE_SIZE,
@@ -113,11 +113,15 @@ class CervixFeatureTests(unittest.TestCase):
         corner[0, :20, :20] = 1
 
         self.assertAlmostEqual(statistic(mask_statistics(centred), "area"), 0.04)
-        self.assertAlmostEqual(statistic(mask_statistics(centred), "centre_x"), 0.5, places=2)
+        self.assertAlmostEqual(
+            statistic(mask_statistics(centred), "centre_x"), 0.5, places=2
+        )
         self.assertEqual(statistic(mask_statistics(centred), "border_share"), 0)
         self.assertLess(statistic(mask_statistics(corner), "centre_y"), 0.15)
         self.assertGreater(statistic(mask_statistics(corner), "border_share"), 0.4)
-        self.assertEqual(statistic(mask_statistics(torch.zeros(1, 10, 10)), "confidence"), 0)
+        self.assertEqual(
+            statistic(mask_statistics(torch.zeros(1, 10, 10)), "confidence"), 0
+        )
 
     def test_roi_uses_only_its_frame_and_other_labels_ignore_mask_statistics(self):
         torch.manual_seed(0)
@@ -135,7 +139,8 @@ class CervixFeatureTests(unittest.TestCase):
         changed_neighbour = features.clone()
         changed_neighbour[0, 0] += 1
         torch.testing.assert_close(
-            model(changed_neighbour, mask).quality[0, 1:, ROI_INDEX], logits[0, 1:, ROI_INDEX]
+            model(changed_neighbour, mask).quality[0, 1:, ROI_INDEX],
+            logits[0, 1:, ROI_INDEX],
         )
 
         changed_statistics = features.clone()
@@ -143,7 +148,9 @@ class CervixFeatureTests(unittest.TestCase):
         changed = model(changed_statistics, mask).quality
         others = [i for i in range(len(TARGET_NAMES)) if i != ROI_INDEX]
         torch.testing.assert_close(changed[..., others], logits[..., others])
-        self.assertFalse(torch.allclose(changed[..., ROI_INDEX], logits[..., ROI_INDEX]))
+        self.assertFalse(
+            torch.allclose(changed[..., ROI_INDEX], logits[..., ROI_INDEX])
+        )
 
 
 class PerLabelPipelineTests(unittest.TestCase):
@@ -199,21 +206,30 @@ class DINOv2BestPerLabelExperimentTests(unittest.TestCase):
 
     def test_selects_sources_on_validation_and_final_test_restores_the_run(self):
         config = {"root": str(self.root)}
-        with contextlib.redirect_stdout(io.StringIO()), patch.multiple(
-            experiment,
-            DINOv2Encoder=fixture_encoder(384, "fixture-dinov2"),
-            CervixDINOv2Encoder=fixture_encoder(FEATURE_SIZE, "fixture-cervix"),
-            TCN_CHECKPOINT=self._temporal_checkpoint(),
-            TEMPORAL_WIDTH=8,
-            DILATIONS=(1, 2),
-            TRAINABLE_BLOCKS=2,
-            MAX_EPOCHS=1,
-            FRAME_BATCH_SIZE=4,
-            MAX_DATA_WORKERS=0,
-        ), patch.object(evaluate, "MAX_DATA_WORKERS", 0):
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            patch.multiple(
+                sources,
+                MAX_DATA_WORKERS=0,
+                DINOv2Encoder=fixture_encoder(384, "fixture-dinov2"),
+                CervixDINOv2Encoder=fixture_encoder(FEATURE_SIZE, "fixture-cervix"),
+            ),
+            patch.multiple(
+                experiment,
+                TCN_CHECKPOINT=self._temporal_checkpoint(),
+                TEMPORAL_WIDTH=8,
+                DILATIONS=(1, 2),
+                TRAINABLE_BLOCKS=2,
+                MAX_EPOCHS=1,
+                FRAME_BATCH_SIZE=4,
+            ),
+            patch.object(evaluate, "MAX_DATA_WORKERS", 0),
+        ):
             experiment.run(config)
 
-            (run_dir,) = (self.root / "results/experiments/dinov2_best_per_label").iterdir()
+            (run_dir,) = (
+                self.root / "results/experiments/dinov2_best_per_label"
+            ).iterdir()
             selection = json.loads((run_dir / "selection.json").read_text())
             self.assertEqual(set(selection["labels"]), set(TARGET_NAMES))
             self.assertIn(selection["t0"], {"dinov2_tcn", "dinov2_cervix"})
@@ -232,7 +248,12 @@ class DINOv2BestPerLabelExperimentTests(unittest.TestCase):
         train, validation = split_cases(dataset.train, train_ratio=0.7, seed=0)
         run_dir = self.root / "temporal_run"
         run_dir.mkdir()
-        save_splits(run_dir / "splits.csv", train=train, validation=validation, test=dataset.test)
+        save_splits(
+            run_dir / "splits.csv",
+            train=train,
+            validation=validation,
+            test=dataset.test,
+        )
         method = DINOv2TCNMethod(
             width=8,
             dilations=(1, 2),

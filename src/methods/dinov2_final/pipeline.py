@@ -2,7 +2,6 @@
 
 import statistics
 import time
-from typing import Optional
 
 import numpy as np
 import torch
@@ -10,12 +9,11 @@ from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import DataLoader, Dataset, Subset
 
 from data import TARGET_NAMES, video_records
-from methods.base import DatasetPredictions, Predictions
+from methods.base import DatasetPredictions
 from methods.dinov2_final.model import QUALITY_ONLY_TARGETS
 from methods.video_tcn.data import VideoFeatures, pad_videos
 from methods.video_tcn.method import select_t0_positions
 from methods.video_tcn.pipeline import VideoPipeline
-
 
 ROI_TARGET_INDEX = TARGET_NAMES.index("roi")
 
@@ -31,7 +29,9 @@ def pad_sequential_videos(videos: list[dict]) -> dict:
 class SequentialVideoDataset(Dataset):
     """Attach precomputed ROI-visible frame masks to cached video features."""
 
-    def __init__(self, video_features: VideoFeatures, roi_visible_masks: dict[str, torch.Tensor]):
+    def __init__(
+        self, video_features: VideoFeatures, roi_visible_masks: dict[str, torch.Tensor]
+    ):
         self.video_features = video_features
         self.samples = video_features.samples
         self.roi_visible_masks = roi_visible_masks
@@ -54,7 +54,9 @@ def roi_masks_from_pipeline(roi_pipeline, dataset) -> dict[str, torch.Tensor]:
     if "roi" not in predictions.target_names:
         raise ValueError("ROI pipeline must predict 'roi'")
     roi_col = predictions.target_names.index("roi")
-    row_by_id = {identifier: row for row, identifier in enumerate(predictions.identifiers)}
+    row_by_id = {
+        identifier: row for row, identifier in enumerate(predictions.identifiers)
+    }
 
     masks = {}
     for video in videos:
@@ -87,7 +89,7 @@ class SequentialQualityPipeline:
         self,
         video_features: VideoFeatures,
         roi_masks: dict[str, torch.Tensor],
-        cases: Optional[set[str]] = None,
+        cases: set[str] | None = None,
     ) -> Dataset:
         selected = (
             video_features
@@ -117,7 +119,7 @@ class SequentialQualityPipeline:
         self,
         dataset,
         *,
-        roi_masks: Optional[dict[str, torch.Tensor]] = None,
+        roi_masks: dict[str, torch.Tensor] | None = None,
     ) -> DatasetPredictions:
         masks = (
             roi_masks
@@ -205,7 +207,7 @@ def benchmark_single_video_inference(
     pipeline,
     dataset,
     *,
-    max_videos: Optional[int] = None,
+    max_videos: int | None = None,
 ) -> dict:
     """Measure per-video inference time over canonical Subset(dataset) videos."""
     source, videos = video_records(dataset)

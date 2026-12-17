@@ -16,7 +16,7 @@ from PIL import Image
 from torch import nn
 from torch.nn import functional as F
 
-from data import CervixQualityDataset, TARGET_NAMES
+from data import TARGET_NAMES, CervixQualityDataset
 from experiments.common import save_splits, split_cases
 from experiments.dinov2_tcn_roi import evaluate, experiment
 from methods.dinov2_roi import ROIMethod
@@ -128,13 +128,16 @@ class DINOv2TCNROITests(unittest.TestCase):
         temporal_checkpoint = self._temporal_checkpoint()
         temporal_before = torch.load(temporal_checkpoint, weights_only=True)
 
-        with contextlib.redirect_stdout(io.StringIO()), patch.multiple(
-            experiment,
-            DINOv2Encoder=FixtureEncoder,
-            TRAINABLE_BLOCKS=(0, 2),
-            MAX_EPOCHS=1,
-            FRAME_BATCH_SIZE=4,
-            MAX_DATA_WORKERS=0,
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            patch.multiple(
+                experiment,
+                DINOv2Encoder=FixtureEncoder,
+                TRAINABLE_BLOCKS=(0, 2),
+                MAX_EPOCHS=1,
+                FRAME_BATCH_SIZE=4,
+                MAX_DATA_WORKERS=0,
+            ),
         ):
             experiment.run(dataset_config, temporal_checkpoint)
 
@@ -152,10 +155,13 @@ class DINOv2TCNROITests(unittest.TestCase):
         for name, weights in temporal_before["state_dict"].items():
             torch.testing.assert_close(temporal_after["state_dict"][name], weights)
 
-        with contextlib.redirect_stdout(io.StringIO()), patch.multiple(
-            evaluate,
-            DINOv2Encoder=FixtureEncoder,
-            MAX_DATA_WORKERS=0,
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            patch.multiple(
+                evaluate,
+                DINOv2Encoder=FixtureEncoder,
+                MAX_DATA_WORKERS=0,
+            ),
         ):
             with self.assertRaises(ValueError):
                 evaluate.run(dataset_config, run_dir / "best_roi.pt")

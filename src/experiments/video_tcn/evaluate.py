@@ -16,7 +16,6 @@ from methods.video_tcn import ResNet18Encoder, VideoTCNMethod
 from methods.video_tcn.pipeline import VideoPipeline
 from testing import test
 
-
 CHECKPOINT = Path("best_video_tcn.pt")
 FEATURE_CACHE = Path("results/features/resnet18")
 FEATURE_BATCH_SIZE = 32
@@ -24,7 +23,10 @@ EXAMS_FILE = "annotations_exams.csv"
 
 
 def run(
-    dataset_config: dict, checkpoint_path: Path = CHECKPOINT, *, final_test: bool = False
+    dataset_config: dict,
+    checkpoint_path: Path = CHECKPOINT,
+    *,
+    final_test: bool = False,
 ):
     require_final_test(final_test)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")

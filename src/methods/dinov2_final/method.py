@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 import numpy as np
 import torch
@@ -52,7 +51,7 @@ class T0EventMethod(TorchMethod):
         threshold=0.5,
         device: torch.device,
         kernel_size: int = 5,
-        past_steps: Optional[int] = 2,
+        past_steps: int | None = 2,
         padding_mode: str = "zeros",
         use_temporal_diff: bool = False,
         t0_prediction: str = "argmax",
@@ -153,7 +152,10 @@ class T0EventMethod(TorchMethod):
         self._restore_checkpoint(checkpoint)
 
     def _restore_checkpoint(self, checkpoint: dict) -> None:
-        if normalize_temporal_architecture(checkpoint["architecture"]) != self.architecture:
+        if (
+            normalize_temporal_architecture(checkpoint["architecture"])
+            != self.architecture
+        ):
             raise ValueError(
                 "Checkpoint temporal architecture does not match the method"
             )
@@ -207,7 +209,7 @@ class SequentialQualityMethod(TorchMethod):
         threshold=0.5,
         device: torch.device,
         kernel_size: int = 3,
-        past_steps: Optional[int] = None,
+        past_steps: int | None = None,
         padding_mode: str = "zeros",
         use_temporal_diff: bool = False,
         mask_roi_context: bool = True,
@@ -243,7 +245,7 @@ class SequentialQualityMethod(TorchMethod):
     def predict(
         self,
         features: torch.Tensor,
-        roi_visible_mask: Optional[torch.Tensor] = None,
+        roi_visible_mask: torch.Tensor | None = None,
     ):
         """Predict non-ROI quality labels for one complete video."""
         self.model.eval()
@@ -291,7 +293,10 @@ class SequentialQualityMethod(TorchMethod):
         self._restore_checkpoint(checkpoint)
 
     def _restore_checkpoint(self, checkpoint: dict) -> None:
-        if normalize_temporal_architecture(checkpoint["architecture"]) != self.architecture:
+        if (
+            normalize_temporal_architecture(checkpoint["architecture"])
+            != self.architecture
+        ):
             raise ValueError(
                 "Checkpoint sequential architecture does not match the method"
             )

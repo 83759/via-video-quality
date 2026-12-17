@@ -1,12 +1,12 @@
-"""Image-space Data Augmentation for ROI and feature-space augmentation for TCNs."""
+"""Image augmentation for ROI and feature-space augmentation for TCNs."""
 
 from functools import partial
 
 import torch
 
+from experiments.video_tcn.augmentation import shift_event
 from methods.dinov2_final.pipeline import pad_sequential_videos
 from methods.video_tcn.data import pad_videos
-
 
 ROI_AUGMENTATION_SPECS = {
     "standard": {
@@ -134,11 +134,7 @@ def augment_sequence_batch(
         )
         for video in videos
     ]
-    return (
-        pad_sequential_videos(augmented)
-        if has_roi_masks
-        else pad_videos(augmented)
-    )
+    return pad_sequential_videos(augmented) if has_roi_masks else pad_videos(augmented)
 
 
 def _augment_video(
@@ -148,33 +144,9 @@ def _augment_video(
     frame_dropout: float,
     shift_max: int,
 ) -> dict:
+    video = shift_event(video, shift_max=shift_max)
     features = video["features"].clone()
-    target = video["target"].clone()
     t0 = int(video["t0"])
-    roi_mask = (
-        video["roi_visible_mask"].clone()
-        if "roi_visible_mask" in video
-        else None
-    )
-
-    if shift_max > 0 and t0 >= 0:
-        shift = int(torch.randint(0, shift_max + 1, (1,)).item())
-        if shift > 0:
-            step_std = (
-                (features[1:] - features[:-1]).std(dim=0, unbiased=False) * 0.25
-                if len(features) > 1
-                else features.new_zeros(features.shape[1])
-            )
-            prefix_noise = (
-                torch.randn(shift, features.shape[1], dtype=features.dtype) * step_std
-            )
-            features = torch.cat(
-                [features[:1].expand(shift, -1) + prefix_noise, features], dim=0
-            )
-            target = torch.cat([target[:1].expand(shift, -1), target], dim=0)
-            if roi_mask is not None:
-                roi_mask = torch.cat([roi_mask[:1].expand(shift), roi_mask], dim=0)
-            t0 += shift
 
     if noise_std > 0:
         channel_std = (
@@ -191,7 +163,4 @@ def _augment_video(
         if not drop.all():
             features[drop] = 0.0
 
-    updated = {**video, "features": features, "target": target, "t0": t0}
-    if roi_mask is not None:
-        updated["roi_visible_mask"] = roi_mask
-    return updated
+    return {**video, "features": features, "t0": t0}

@@ -8,7 +8,6 @@ concerns whether and where the cervix is in view.
 """
 
 from pathlib import Path
-from typing import Optional
 
 import torch
 from PIL import Image
@@ -25,7 +24,6 @@ from methods.dinov2_tcn.model import (
     DINOv2TemporalCNN,
     VideoLogits,
 )
-
 
 DINOV2_MODEL = "vit_small_patch14_dinov2.lvd142m"
 SEGMENTATION_SIZE = 384
@@ -78,7 +76,8 @@ def mask_statistics(probability: torch.Tensor) -> torch.Tensor:
             probability.mean(dim=(1, 2)),
             inside.float().mean(dim=(1, 2)),
             probability.amax(dim=(1, 2)),
-            (probability * inside).sum(dim=(1, 2)) / inside.sum(dim=(1, 2)).clamp(min=1),
+            (probability * inside).sum(dim=(1, 2))
+            / inside.sum(dim=(1, 2)).clamp(min=1),
             centre_y,
             centre_x,
             weighted_mean((rows - centre_y.view(-1, 1, 1)) ** 2).sqrt(),
@@ -140,7 +139,9 @@ class CervixDINOv2Encoder(nn.Module):
         cervix = (weights.unsqueeze(-1) * patches).sum(dim=1) / weights.sum(
             dim=1, keepdim=True
         ).clamp(min=1e-6)
-        return torch.cat([class_token, cervix, mask_statistics(probability[:, 0])], dim=1)
+        return torch.cat(
+            [class_token, cervix, mask_statistics(probability[:, 0])], dim=1
+        )
 
 
 class CervixTemporalCNN(nn.Module):
@@ -155,7 +156,7 @@ class CervixTemporalCNN(nn.Module):
         dropout: float,
         num_labels: int,
         kernel_size: int = 3,
-        past_steps: Optional[int] = None,
+        past_steps: int | None = None,
         padding_mode: str = "zeros",
         use_temporal_diff: bool = False,
     ):

@@ -2,7 +2,6 @@
 
 import shutil
 from pathlib import Path
-from typing import Tuple
 
 import matplotlib
 
@@ -13,7 +12,7 @@ import torch
 from PIL import Image
 
 from data import TARGET_NAMES
-from experiments.cnn.experiment import build_method
+from experiments.cnn.architecture import build_method
 from experiments.common import (
     check_checkpoint_split,
     create_run_dir,
@@ -24,7 +23,6 @@ from experiments.common import (
     save_settings,
 )
 from methods.frame_pipeline import FrameInputs, FramePipeline
-
 
 CHECKPOINT = Path("best_cnn.pt")
 DEFECTS_TO_ANALYZE = ("reflections", "blood", "blurry", "roi")
@@ -38,7 +36,7 @@ def compute_attribution(
     model: torch.nn.Module,
     image_tensor: torch.Tensor,
     target_idx: int,
-) -> Tuple[np.ndarray, np.ndarray, float]:
+) -> tuple[np.ndarray, np.ndarray, float]:
     """Compute input gradient saliency attribution map and model probabilities."""
     model.eval()
     x = image_tensor.unsqueeze(0).clone().detach()
@@ -141,7 +139,10 @@ def plot_attribution_panel(
 
 
 def run(
-    dataset_config: dict, checkpoint_path: Path = CHECKPOINT, *, final_test: bool = False
+    dataset_config: dict,
+    checkpoint_path: Path = CHECKPOINT,
+    *,
+    final_test: bool = False,
 ):
     method = build_method(torch.device("cpu"))
     method.load(checkpoint_path)

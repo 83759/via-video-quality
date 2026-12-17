@@ -7,7 +7,6 @@ from methods.dummy.method import DummyMethod
 from methods.frame_pipeline import FramePipeline
 from testing import evaluate
 
-
 IMAGE_SIZE = (224, 224)
 BATCH_SIZE = 8
 SEED = 42

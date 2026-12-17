@@ -14,9 +14,7 @@ is read only with --final-test.
 import shutil
 from pathlib import Path
 
-import numpy as np
 import torch
-from torch import nn
 from torch.utils.data import Subset
 from torchvision.transforms import v2
 
@@ -31,21 +29,19 @@ from experiments.common import (
     load_split,
     save_settings,
 )
-from experiments.thresholds import set_validation_thresholds, tune_thresholds
+from experiments.dinov2_best_per_label import sources as branch_sources
+from experiments.roi_training import roi_loss, roi_optimizer, tune_roi_threshold
+from experiments.thresholds import tune_thresholds
 from experiments.video_tcn.training import build_loss, configure_workers
-from methods.dinov2_cervix import CervixDINOv2Encoder, DINOv2CervixMethod
-from methods.dinov2_cervix.model import MASK_STATISTICS, mask_statistics_of
-from methods.dinov2_roi import DINOv2ROIPipeline, ROIMethod
-from methods.dinov2_tcn import DINOv2Encoder, DINOv2TCNMethod
+from methods.dinov2_cervix import DINOv2CervixMethod
+from methods.dinov2_cervix.model import MASK_STATISTICS
+from methods.dinov2_roi import ROIMethod
 from methods.per_label import PerLabelPipeline
-from methods.video_tcn.pipeline import VideoPipeline
 from testing import evaluate
-
 
 TCN_CHECKPOINT = Path(
     "results/experiments/dinov2_tcn_tune/20261130T050851901444Z/best_dinov2_tcn.pt"
 )
-SEGMENTATION_WEIGHTS = Path("results/models/cervix_segmentation/resnet34_best_model.pth")
 # Cervix temporal model: the architecture dinov2_tcn_tune selected.
 TEMPORAL_WIDTH = 64
 DILATIONS = (1, 2, 4, 8, 16, 32, 64)
@@ -64,13 +60,7 @@ MAX_EPOCHS = 40
 EARLY_STOPPING_PATIENCE = 8
 CLASS_WEIGHT_POWER = 0.5
 INITIAL_THRESHOLD = 0.5
-CACHE_BATCH_SIZE = 32
-MAX_DATA_WORKERS = 8
 SEED = 42
-TCN_FEATURE_CACHE = Path("results/features/dinov2")
-CERVIX_FEATURE_CACHE = Path("results/features/dinov2_cervix")
-IMAGE_CACHE = Path("results/features/letterbox_frames")
-EXAMS_FILE = "annotations_exams.csv"
 CANDIDATES = {
     "dinov2_tcn": (*TARGET_NAMES, "t0"),
     "dinov2_cervix": (*TARGET_NAMES, "t0"),
@@ -89,16 +79,25 @@ AUGMENTATION = v2.Compose(
 
 def run(dataset_config: dict, *, final_test: bool = False):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    num_workers = configure_workers(device, max_workers=MAX_DATA_WORKERS)
+    num_workers = configure_workers(device, max_workers=branch_sources.MAX_DATA_WORKERS)
     output_dir = create_run_dir("dinov2_best_per_label")
     save_settings(
         output_dir / "settings.json",
         {
             **evaluation_settings(final_test),
-            **{name.lower(): value for name, value in globals().items() if name.isupper()},
+            **{
+                name.lower(): value
+                for name, value in vars(branch_sources).items()
+                if name.isupper()
+            },
+            **{
+                name.lower(): value
+                for name, value in globals().items()
+                if name.isupper()
+            },
         },
     )
-    dataset = load_dataset(dataset_config, exams_file=EXAMS_FILE)
+    dataset = load_dataset(dataset_config, exams_file=branch_sources.EXAMS_FILE)
     splits_path = check_checkpoint_split(dataset, TCN_CHECKPOINT)
     for path in (splits_path, TCN_CHECKPOINT):
         shutil.copyfile(path, output_dir / path.name)
@@ -121,7 +120,7 @@ def run(dataset_config: dict, *, final_test: bool = False):
         device=device,
         augmentation=AUGMENTATION,
     )
-    sources = build_sources(
+    sources = branch_sources.build_sources(
         cervix_method,
         roi_method,
         tcn_checkpoint=TCN_CHECKPOINT,
@@ -129,9 +128,13 @@ def run(dataset_config: dict, *, final_test: bool = False):
         num_workers=num_workers,
     )
     # Only development videos are encoded before explicit final testing.
-    _train_cervix(sources["dinov2_cervix"], dataset, train_cases, validation_cases, output_dir)
+    _train_cervix(
+        sources["dinov2_cervix"], dataset, train_cases, validation_cases, output_dir
+    )
     torch.manual_seed(SEED)
-    _train_roi(sources["roi_branch"], dataset, train_cases, validation_cases, output_dir)
+    _train_roi(
+        sources["roi_branch"], dataset, train_cases, validation_cases, output_dir
+    )
 
     selection = _select(sources, validation, output_dir / "candidates")
     save_settings(output_dir / "selection.json", selection)
@@ -145,45 +148,14 @@ def run(dataset_config: dict, *, final_test: bool = False):
     )
 
 
-def build_sources(cervix_method, roi_method, *, tcn_checkpoint, device, num_workers):
-    """Return the candidate pipelines; the ROI branch reuses the cervix features."""
-    cervix_encoder = CervixDINOv2Encoder(SEGMENTATION_WEIGHTS)
-    return {
-        "dinov2_tcn": VideoPipeline(
-            DINOv2TCNMethod.from_checkpoint(tcn_checkpoint, device=device),
-            encoder=DINOv2Encoder(),
-            cache_dir=TCN_FEATURE_CACHE,
-            batch_size=CACHE_BATCH_SIZE,
-            num_workers=num_workers,
-        ),
-        "dinov2_cervix": VideoPipeline(
-            cervix_method,
-            encoder=cervix_encoder,
-            cache_dir=CERVIX_FEATURE_CACHE,
-            batch_size=CACHE_BATCH_SIZE,
-            num_workers=num_workers,
-        ),
-        # Predicts with the cervix model, then replaces its ROI column.
-        "roi_branch": DINOv2ROIPipeline(
-            cervix_method,
-            roi_method,
-            encoder=cervix_encoder,
-            feature_cache_dir=CERVIX_FEATURE_CACHE,
-            image_cache_dir=IMAGE_CACHE,
-            batch_size=CACHE_BATCH_SIZE,
-            num_workers=num_workers,
-            extra_inputs=mask_statistics_of,
-        ),
-    }
-
-
 def _train_cervix(pipeline, dataset, train_cases, validation_cases, output_dir: Path):
     method = pipeline.method
     features = pipeline.transform(dataset.train)
 
     def videos(cases):
         return Subset(
-            features, [i for i, video in enumerate(features.samples) if video.case_id in cases]
+            features,
+            [i for i, video in enumerate(features.samples) if video.case_id in cases],
         )
 
     train_set, validation_set = videos(train_cases), videos(validation_cases)
@@ -212,40 +184,23 @@ def _train_roi(pipeline, dataset, train_cases, validation_cases, output_dir: Pat
     train_loader = pipeline.frame_loader(
         features, train_cases, batch_size=FRAME_BATCH_SIZE, shuffle=True
     )
-    targets = torch.cat([target for *_, target in train_loader.dataset])
-    positive_weight = (len(targets) - targets.sum()).clamp(min=1) / targets.sum().clamp(min=1)
-
-    model = method.model
+    criterion = roi_loss(train_loader, power=CLASS_WEIGHT_POWER)
     method.fit(
         train_loader,
         pipeline.frame_loader(features, validation_cases, batch_size=FRAME_BATCH_SIZE),
-        optimizer=torch.optim.AdamW(
-            [
-                {"params": model.head.parameters(), "lr": HEAD_LEARNING_RATE},
-                {
-                    "params": [p for p in model.backbone.parameters() if p.requires_grad],
-                    "lr": BACKBONE_LEARNING_RATE,
-                },
-            ],
+        optimizer=roi_optimizer(
+            method,
+            head_lr=HEAD_LEARNING_RATE,
+            backbone_lr=BACKBONE_LEARNING_RATE,
             weight_decay=ROI_WEIGHT_DECAY,
         ),
-        criterion=nn.BCEWithLogitsLoss(
-            pos_weight=positive_weight.pow(CLASS_WEIGHT_POWER).view(1)
-        ),
+        criterion=criterion,
         num_epochs=MAX_EPOCHS,
         checkpoint_path=output_dir / "best_roi.pt",
         early_stopping_patience=EARLY_STOPPING_PATIENCE,
     )
 
-    roi = TARGET_NAMES.index("roi")
-    videos = pipeline.video_loader(features, validation_cases)
-    set_validation_thresholds(
-        method,
-        np.concatenate([video["target"][:, roi : roi + 1] for video in videos]),
-        np.concatenate(
-            [method.predict(video["images"], video["extra"]).scores for video in videos]
-        ),
-    )
+    tune_roi_threshold(method, pipeline.video_loader(features, validation_cases))
     method.save(output_dir / "best_roi.pt")
 
 
