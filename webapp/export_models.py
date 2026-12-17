@@ -2,7 +2,7 @@
 
 The app runs the final model's fixed sources (FINAL_LABEL_SOURCES in
 experiments/dinov2_final/experiment.py): each label comes from its source with
-that source's validation-tuned threshold, t0 from the t0 location model, and
+that source's validation-tuned threshold (or those given with --thresholds), t0 from the t0 location model, and
 whether t0 is in the recording from t0_event. Writes to webapp/models/:
 
 - dinov2.onnx: the frozen pretrained DINOv2 ViT-S/14, the 224 x 224 centre
@@ -128,6 +128,12 @@ def main():
         default=OUTPUT_DIR,
         help=f"Directory for the exported models (default: {OUTPUT_DIR})",
     )
+    parser.add_argument(
+        "--thresholds",
+        type=Path,
+        help="JSON with per-label 'thresholds' and 't0_presence_threshold' replacing the "
+        "run's validation-tuned ones (e.g. the cross-validation fold medians)",
+    )
     args = parser.parse_args()
 
     selection = final_selection(json.loads((args.run / "selection.json").read_text()))
@@ -190,6 +196,8 @@ def main():
         )
 
     check_against_pytorch(args.output, encoder, roi, temporal)
+    if args.thresholds is not None:
+        override_thresholds(json.loads(args.thresholds.read_text()), label_sources, temporal, roi)
 
     model_names = sorted(path.stem for path in args.output.glob("*.onnx"))
     sources = {
@@ -226,6 +234,21 @@ def main():
     }
     (args.output / "settings.json").write_text(json.dumps(settings, indent=2) + "\n")
     print(f"Wrote models and settings to {args.output}")
+
+
+def override_thresholds(chosen: dict, label_sources: dict, temporal: dict, roi) -> None:
+    """Replace each label's decision threshold in the source the app reads it from."""
+    for label, threshold in chosen["thresholds"].items():
+        source = label_sources[label]
+        if source == ROI_SOURCE:
+            roi.threshold = float(threshold)
+        else:
+            method = temporal[source]
+            values = np.asarray(method.threshold, dtype=float).reshape(-1)
+            values = np.resize(values, len(method.target_names))
+            values[list(method.target_names).index(label)] = threshold
+            method.threshold = values.tolist()
+    temporal[PRESENCE_SOURCE].t0_presence_threshold = float(chosen["t0_presence_threshold"])
 
 
 def model_version(model_dir: Path, model_names: list[str]) -> str:

@@ -129,7 +129,8 @@ and cache settings on the method pipeline, not on `testing.test`.
   visible from two t0 temporal CNNs. It does not use the cervix segmentation;
   runs fitted with it cannot be restored or exported. These fixed sources are
   `FINAL_LABEL_SOURCES`; other candidates are scored on validation only as
-  diagnostics.
+  diagnostics. `--cv-selected` trains only the settings chosen by
+  `dinov2_final_cv` (`CV_SELECTED`); the released model uses it.
   `dinov2_final_evaluate --checkpoint RUN/best_roi.pt --final-test` restores
   the run without retraining.
 - All experiments use `src/testing/pipeline.py`. Optional event reports in
@@ -181,7 +182,7 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 
 If `mise` is available, `mise submit --experiment branched_cnn` and
 `mise resume JOB_ID` are optional shortcuts. `mise download-models` runs
-`scripts/download_models.sh`. `mise cancel JOB_ID --env .env.izar`
+`scripts/download_models.sh`; `mise report` rebuilds the report. `mise cancel JOB_ID --env .env.izar`
 cancels a job on the cluster selected by the env file. Cancellation uses remote
 `scancel`; use resume afterward to download partial results. The submission script forwards
 arguments after `--` to Python. Slurm resource options belong in the batch files

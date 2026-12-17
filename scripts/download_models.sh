@@ -11,7 +11,7 @@
 # Needs the GitHub CLI (gh) logged in with access to the repository.
 set -euo pipefail
 
-DEFAULT_TAG=via-video-quality-v1
+DEFAULT_TAG=via-video-quality-v2
 RUN_ARCHIVE=dinov2_final_run.tar.gz
 
 usage() {

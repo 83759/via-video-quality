@@ -119,6 +119,16 @@ T0_CANDIDATES = (
     T0Candidate(64, 5, 2, 1e-3, 0.3, 0.25, 1.0, 0.5, 0.3, 4),
 )
 
+# The candidate of each branch with the best mean over the five
+# cross-validation folds (dinov2_final_cv; report/scripts/cv_selection.json).
+# run(cv_selected=True) trains only these.
+CV_SELECTED = {
+    "quality_tcn": QUALITY_CANDIDATES[3],
+    "roi_branch": ROI_CANDIDATES[0],
+    "t0_loc": T0_LOC_CANDIDATES[0],
+    "t0_event": T0_CANDIDATES[0],
+}
+
 DILATIONS = (1, 2, 4, 8, 16, 32, 64)
 TEMPORAL_WEIGHT_DECAY = 1e-4
 VIDEO_BATCH_SIZE = 8
@@ -191,8 +201,13 @@ def run(
     checkpoint_path: Optional[Path] = None,
     *,
     final_test: bool = False,
+    cv_selected: bool = False,
 ):
     torch.manual_seed(SEED)
+
+    def only(branch: str):
+        return (CV_SELECTED[branch],) if cv_selected else None
+
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     num_workers = configure_workers(device, max_workers=MAX_DATA_WORKERS)
 
@@ -202,6 +217,7 @@ def run(
         {
             **evaluation_settings(final_test),
             "resumed_from": checkpoint_path,
+            "cv_selected": cv_selected,
             "roi_augmentations": ROI_AUGMENTATION_SPECS,
             "quality_candidates": [asdict(c) for c in QUALITY_CANDIDATES],
             "roi_candidates": [asdict(c) for c in ROI_CANDIDATES],
@@ -293,6 +309,7 @@ def run(
             validation_set,
             device=device,
             output_dir=output_dir,
+            candidates=only("quality_tcn"),
         )
         quality_method.save(output_dir / "best_quality_tcn.pt")
 
@@ -303,6 +320,7 @@ def run(
             device=device,
             num_workers=num_workers,
             output_dir=output_dir,
+            candidates=only("roi_branch"),
         )
         roi_method.save(output_dir / "best_roi.pt")
 
@@ -330,6 +348,7 @@ def run(
         validation_set,
         device=device,
         output_dir=output_dir,
+        candidates=only("t0_loc"),
     )
     t0_loc_method.save(output_dir / "best_t0_loc.pt")
     sources["t0_loc"] = VideoPipeline(
@@ -346,6 +365,7 @@ def run(
         validation_set,
         device=device,
         output_dir=output_dir,
+        candidates=only("t0_event"),
     )
     t0_method.save(output_dir / "best_t0_event.pt")
     sources["t0_event"].method = t0_method

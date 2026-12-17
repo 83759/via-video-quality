@@ -62,7 +62,7 @@ This needs no GPU, no PyTorch and no dataset access.
 
 It prints the predicted t0 and the frames flagged for each defect. `--output`
 writes one row per frame with each label's score and 0/1 decision (thresholds
-chosen on validation) and the t0 probabilities. It runs the same ONNX models as
+chosen by cross-validation) and the t0 probabilities. It runs the same ONNX models as
 the phone app and gives the same predictions. Options: `--models DIR` for
 another model folder, `--max-frames N` (default 120; 0 for all frames).
 
@@ -139,8 +139,8 @@ settings, split, checkpoints, thresholds and predictions to
 | Explored, not in the report | `video_tcn_tune`, `dinov2_tcn_tune`, `dinov2_t0_tune`, `dinov2_tcn_roi`, `dinov2_best_per_label`, `dinov3_resnet`, `laplacian` | `dinov2_cervix`, `dinov3_resnet`, `laplacian` |
 | Infrastructure check | `dummy` | `dummy` |
 
-`S` is `fold1` to `fold5`, or `holdout`: the validation split of the shipped
-model, whose runs give the test thresholds of the baselines.
+`S` is `fold1` to `fold5`, or `holdout`: the validation split the shipped
+model is trained on.
 
 ## Installation and data
 
@@ -195,7 +195,7 @@ python src/main.py --experiment model_comparison --config config.json --split S
 
 # 2. The shipped model: the settings chosen by cross-validation (CV_SELECTED in
 #    src/experiments/dinov2_final/experiment.py), trained on the validation
-#    split, which sets its early stopping and thresholds; then once on the test set
+#    split, which sets its early stopping; then once on the test set
 python src/main.py --experiment dinov2_final --config config.json --cv-selected
 python src/main.py --experiment dinov2_final_evaluate --config config.json \
   --checkpoint results/experiments/dinov2_final/RUN/best_roi.pt --final-test
@@ -216,6 +216,9 @@ latexmk -pdf main.tex
 (written to `cv_selection.json`) and lists the runs. `compare_models.py`
 computes the metrics, confidence intervals and tests into
 `data/comparison.json`, and `build_assets.py` writes the tables and figures.
+The final model's decision thresholds are the median over the five folds of
+the F1-maximizing threshold on each fold's validation videos; `compare_models.py`
+applies them to the test set and writes them to `data/cv_thresholds.json`.
 With mise, `mise run report-score` and `mise run report` do the last three
 steps (see [below](#optional-mise-shortcuts)).
 
@@ -257,8 +260,9 @@ expose it over HTTPS, for example with
 `cloudflared tunnel --url http://localhost:8000`.
 
 To export a run you trained yourself, run
-`python webapp/export_models.py --run results/experiments/dinov2_final/RUN`.
-It checks the ONNX outputs against PyTorch.
+`python webapp/export_models.py --run results/experiments/dinov2_final/RUN --thresholds report/data/cv_thresholds.json`.
+It checks the ONNX outputs against PyTorch. Without `--thresholds` it keeps the
+run's own validation-tuned thresholds.
 
 ## Optional: mise shortcuts
 

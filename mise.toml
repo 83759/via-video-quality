@@ -15,7 +15,7 @@ description = "Cancel a remote Slurm job by ID"
 run = "./scripts/submit.sh --cancel"
 
 [tasks.download-models]
-description = "Download a model release (default via-video-quality-v1) into models/; --app also copies it into webapp/models/, --run also gets the PyTorch run"
+description = "Download a model release (default via-video-quality-v2) into models/; --app also copies it into webapp/models/, --run also gets the PyTorch run"
 run = "./scripts/download_models.sh"
 
 [tasks.report]

@@ -30,7 +30,7 @@ import onnxruntime as ort
 from PIL import Image
 
 # Where scripts/download_models.sh puts its default release.
-MODEL_DIR = Path(__file__).resolve().parents[1] / "models" / "via-video-quality-v1"
+MODEL_DIR = Path(__file__).resolve().parents[1] / "models" / "via-video-quality-v2"
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
 ROI_SOURCE = "roi_branch"
 BATCH_SIZE = 16

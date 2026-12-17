@@ -63,6 +63,36 @@ class ModelComparisonTests(test_dinov2_final.DINOv2FinalExperimentTests):
         self.assertTrue((plain / "quality_tcn/candidate_1/trials_quality.csv").is_file())
         self.assertTrue((plain / "t0_event/candidate_1/t0_predictions.csv").is_file())
 
+    def test_cv_selected_trains_only_the_chosen_settings(self):
+        config = {"root": str(self.root)}
+        quality = (
+            experiment.QualityCandidate(8, 3, 1e-3, 0.0, 0.0, 0.0),
+            experiment.QualityCandidate(8, 3, 5e-4, 0.0, 0.0, 0.0),
+        )
+        roi = experiment.ROICandidate("standard", 0)
+        t0_loc = experiment.T0LocCandidate(8, 5, 2, 1e-3, 0.0, 0.25, 1.0, 0.5)
+        t0 = experiment.T0Candidate(8, 5, 2, 1e-3, 0.0, 0.25, 1.0, 0.5, 0.5, 2)
+        with contextlib.redirect_stdout(io.StringIO()), patch.multiple(
+            experiment,
+            QUALITY_CANDIDATES=quality,
+            ROI_CANDIDATES=(roi, roi),
+            T0_LOC_CANDIDATES=(t0_loc, t0_loc),
+            T0_CANDIDATES=(t0, t0),
+            CV_SELECTED={"quality_tcn": quality[1], "roi_branch": roi, "t0_loc": t0_loc, "t0_event": t0},
+            MAX_TEMPORAL_EPOCHS=1,
+            MAX_ROI_EPOCHS=1,
+            FRAME_BATCH_SIZE=4,
+            DILATIONS=(1, 2),
+            MAX_DATA_WORKERS=0,
+            DINOv2Encoder=fixture_encoder(384),
+        ), patch("methods.dinov2_roi.method.dinov2_backbone", lambda: FakeViT()):
+            experiment.run(config, cv_selected=True)
+        (run_dir,) = (self.root / "results/experiments/dinov2_final").iterdir()
+        trials = (run_dir / "trials_quality.csv").read_text().strip().splitlines()
+        self.assertEqual(len(trials), 2)
+        self.assertIn("0.0005", trials[1])
+        self.assertTrue((run_dir / "selection.json").is_file())
+
     def test_comparison_trains_every_baseline(self):
         config = {"root": str(self.root)}
         with contextlib.redirect_stdout(io.StringIO()), patch.multiple(
