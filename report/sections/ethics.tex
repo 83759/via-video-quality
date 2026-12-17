@@ -1,6 +1,6 @@
 The people affected are the screened women, the clinicians who record the exam and the clinics that would rely on the tool.
 The main risk is false reassurance: if the model misses a defect, a clinician may accept an exam where the cervix was not properly visible, and a lesion may be missed.
-The opposite error wastes clinic time.
+The opposite error, discarding a good frame, only wastes clinic time, so recall matters more than precision; on the test set our model leans that way, with recall at least equal to precision for four of the five defects.
 Our model checks image quality and the acid timing; it does not detect cancer, and ``no defect'' does not mean the exam is adequate.
 Its scores overestimate the chance of a defect (Appendix~\ref{app:results}), and it was trained on one programme, one recording setup and one annotator.
 It should therefore only assist a clinician, who keeps the final decision, and be evaluated in new clinics before any clinical use.

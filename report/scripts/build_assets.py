@@ -232,7 +232,7 @@ def fold_figure(comparison: dict, path: Path) -> None:
     for side in ("top", "right"):
         axis.spines[side].set_visible(False)
     fig.tight_layout(pad=0.3)
-    fig.savefig(path, bbox_inches="tight")
+    fig.savefig(path, bbox_inches="tight", metadata={"CreationDate": None})
 
 
 def roc_figure(manifest: dict, manifest_dir: Path, path: Path) -> None:
@@ -258,7 +258,7 @@ def roc_figure(manifest: dict, manifest_dir: Path, path: Path) -> None:
     fig.legend(handles, labels, loc="lower center", ncol=len(labels), fontsize=7, frameon=False,
                bbox_to_anchor=(0.5, -0.04))
     fig.tight_layout(rect=(0, 0.1, 1, 1), w_pad=0.4)
-    fig.savefig(path, bbox_inches="tight")
+    fig.savefig(path, bbox_inches="tight", metadata={"CreationDate": None})
 
 
 def main() -> None:
