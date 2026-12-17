@@ -18,6 +18,22 @@ run = "./scripts/submit.sh --cancel"
 description = "Download a model release (default via-video-quality-v1) into models/; --app also copies it into webapp/models/, --run also gets the PyTorch run"
 run = "./scripts/download_models.sh"
 
+[tasks.report]
+description = "Rebuild the report tables and figures from report/data/comparison.json and compile report/main.pdf (seconds)"
+tools = { uv = "0.13.9", tinytex = "2026.10" }
+dir = "report"
+run = '''
+uv run --no-project --python 3.12 --with numpy --with scipy --with scikit-learn --with matplotlib scripts/build_assets.py scripts/manifest.json data/comparison.json
+latexmk -pdf -interaction=nonstopmode -halt-on-error main.tex
+'''
+
+[tasks.report-score]
+description = "Rescore the runs in report/scripts/manifest.json (downloaded under results/) into report/data/comparison.json, with 2000 bootstrap draws (several minutes), then run the report task"
+tools = { uv = "0.13.9" }
+dir = "report"
+run = "uv run --no-project --python 3.12 --with numpy --with scipy --with scikit-learn scripts/compare_models.py scripts/manifest.json data"
+depends_post = ["report"]
+
 [tasks.app]
 description = "Serve the phone app locally and give it a temporary public HTTPS address"
 quiet = true

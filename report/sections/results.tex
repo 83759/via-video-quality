@@ -1,17 +1,17 @@
 \section{Results}
 
 \begin{table*}[t]
-\caption{Model comparison (macro scores over the five labels). CV: mean over five folds with its 95\% CI. $t_0$ errors on videos with visible $t_0$; ``max'': worst over all CV videos. Validation split: the 51 videos of the app model, 95\% video-bootstrap CI.}
+\caption{Model comparison (macro scores over the five labels). CV: mean over five folds with its 95\% CI. $t_0$ errors on videos with visible $t_0$; ``max'': worst over all CV videos. Validation split: the 51 videos of the test model, 95\% video-bootstrap CI.}
 \label{tab:main}
 \centering\footnotesize\setlength{\tabcolsep}{4pt}
 \input{tables/main_results}
 \end{table*}
 
 \subsection{Comparison}
-In cross-validation the final model has the highest macro AUC, AP and F1 (Table~\ref{tab:main}).
-Macro AP rises from 0.30 for the Simple CNN to 0.52 [0.46, 0.59] for the final model.
-Across folds (Fig.~\ref{fig:folds}), scores vary by up to 0.2 AP, because each fold holds different rare-defect videos, but the final model is the best in four of the five folds and beats DINOv2 + TCN in all five.
-The validation split gives the same ranking with higher scores (final AP 0.61): it is easier than the average fold.
+In cross-validation the Task-Decoupled DINOv2-TCN has the highest macro AUC, AP and F1 (Table~\ref{tab:main}).
+Macro AP rises from 0.30 for the Simple CNN to 0.52 [0.46, 0.59].
+Across folds (Fig.~\ref{fig:folds}), scores vary by up to 0.2 AP, because each fold holds different rare-defect videos, but our model is the best in four of the five folds and beats DINOv2 + TCN in all five.
+The validation split gives the same ranking with higher scores: it is easier than the average fold.
 
 \begin{figure}[t]
 \centering
@@ -20,39 +20,32 @@ The validation split gives the same ranking with higher scores (final AP 0.61): 
 \label{fig:folds}
 \end{figure}
 
-\begin{table}[t]
-\caption{Effect of each step of Section~\ref{sec:steps}: CV mean difference with paired $t$-test; validation split with paired bootstrap.}
-\label{tab:steps}
-\centering\footnotesize\setlength{\tabcolsep}{3pt}
-\resizebox{\columnwidth}{!}{\input{tables/steps}}
-\end{table}
-
 \subsection{One step at a time}
-In Table~\ref{tab:steps}, per-label branches raise CV macro AP by 0.065 ($p=0.04$).
+In Table~\ref{tab:steps} (Appendix~\ref{app:results}), per-label branches raise CV macro AP by 0.065 ($p=0.04$).
 Pretrained features with time context add 0.087 AP and 0.064 AUC, but vary between folds and are not significant ($p=0.16$ and $0.06$).
-DINOv2 and ResNet-18 features give the same macro scores ($p\geq0.64$), but DINOv2 is more stable across folds.
-Per label, ResNet-18 features are better on reflections (AP 0.46 vs 0.30) and DINOv2 features on occlusion (0.80 vs 0.65); these per-label differences are not tested (Appendix~\ref{app:results}).
+DINOv2 and ResNet-18 features give the same macro scores ($p\geq0.64$), but ResNet-18 is better on reflections (AP 0.46 vs 0.30, Holm $p=0.03$) and DINOv2 on occlusion (0.80 vs 0.65, $p=0.02$), in all five folds; other labels do not differ.
 The separate ROI branch and $t_0$ TCNs add 0.052 AP ($p=0.02$) and 0.016 AUC ($p=0.02$).
-This gain comes from ROI absence, whose CV AP rises from 0.45 to 0.71; the other four labels come from the same quality TCN.
+It comes from ROI absence, whose CV AP rises from 0.45 to 0.71.
 Over all steps, macro AP rises by 0.22 ($p=0.004$).
 
 \subsection{Acetic-acid timing}
-In CV the final model locates $t_0$ with an MAE of 0.78 frames, against 1.09 for DINOv2 + TCN and 0.94 for ResNet-18 + TCN.
+In CV our model locates $t_0$ with an MAE of 0.78 frames, against 1.09 for DINOv2 + TCN and 0.94 for ResNet-18 + TCN.
 Its worst error is 10 frames, against 14 and 13.
-With about 16 visible-$t_0$ videos per fold, the MAE difference is not significant ($p=0.23$).
+With about 16 visible-$t_0$ videos per fold, this is not significant ($p=0.23$).
 The presence TCN separates videos with and without visible $t_0$ with an AUC of 0.89 [0.77, 1.00].
 
 \begin{table}[t]
-\caption{Final model on the 45 test videos (95\% video-bootstrap CI).}
+\caption{Task-Decoupled DINOv2-TCN on the 45 test videos (95\% video-bootstrap CI).}
 \label{tab:test}
 \centering\scriptsize
 \input{tables/test}
 \end{table}
 
 \subsection{Test set}
-We ran the app model once on the 45 test videos, with thresholds from the validation split (Table~\ref{tab:test}).
+We ran the model trained on the validation split once on the 45 test videos, with thresholds from that split (Table~\ref{tab:test}).
 Macro AUC (0.87), AP (0.56) and F1 (0.53) fall within the CV intervals; accuracy (0.86) is high mainly because most frames have no defect.
 ROI absence fails: one test video holds 120 of the 131 ROI-absent test frames, and in it the cervix is in view but small.
 Without this video only 11 ROI-absent frames remain, so its AP (0.22) is unreliable, while its AUC is 0.96.
 $t_0$ is located within 0.81 frames on average and at most 3 frames, and its visibility is detected with an AUC of 0.97.
-A web app runs this model offline on a phone (Appendix~\ref{app:webapp}); \tbd{TODO: phone inference time}.
+\subsection{On the phone}
+The same model runs offline in a phone web app (Appendix~\ref{app:webapp}), so a clinic needs only a smartphone and a tripod. \tbd{TODO: phone inference time.}

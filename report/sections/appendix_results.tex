@@ -1,8 +1,15 @@
 \begin{table}[h]
+\caption{Effect of each step of Section~\ref{sec:steps}: CV mean difference with paired $t$-test; validation split with paired bootstrap.}
+\label{tab:steps}
+\centering\footnotesize\setlength{\tabcolsep}{3pt}
+\resizebox{\columnwidth}{!}{\input{tables/steps}}
+\end{table}
+
+\begin{table}[h]
 \caption{Per-label scores, mean over the five CV folds. F1 uses the threshold fitted on the evaluated videos.}
 \label{tab:perlabel}
 \centering\footnotesize
-\input{tables/per_label}
+\resizebox{\columnwidth}{!}{\input{tables/per_label}}
 \end{table}
 
 \begin{figure*}[h]
@@ -11,3 +18,15 @@
 \caption{ROC curves per label on the 51 videos of the validation split. The dashed line is a random classifier. Defects are rare, so the curves are dominated by the many negative frames: a model can reach a high AUC and still raise many false alarms among the few positives, which AP shows.}
 \label{fig:roc}
 \end{figure*}
+
+\begin{table}[h]
+\caption{Calibration of the Task-Decoupled DINOv2-TCN: share of frames that truly show the defect, by model score, over the validation videos of the five CV folds.}
+\label{tab:calibration}
+\centering\footnotesize
+\input{tables/calibration}
+\end{table}
+
+Higher scores do mean a defect is more likely (Table~\ref{tab:calibration}): above 0.9, 75--93\% of frames truly show ROI absence, blood or occlusion.
+The scores overestimate, however: a score of 0.5--0.7 corresponds to only 24--40\% positives, because the weighted loss pushes scores of rare labels up.
+For blur and reflections the top bin (336 and 84 frames) drops again, likely frames the annotator did not mark (Fig.~\ref{fig:examples}b).
+The scores should therefore be read as a ranking, not as probabilities.

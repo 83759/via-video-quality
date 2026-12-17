@@ -12,36 +12,35 @@
   panel/.style={font=\sffamily\footnotesize\bfseries, anchor=north west},
 ]
 % ---------------- (a) model ----------------
-\node[panel] at (-0.2,2.55) {(a)};
+\node[panel] at (-0.2,3.0) {(a)};
 \foreach \d in {2,1,0} {
   \draw[black!55, fill=white] (0.15+0.08*\d,0.25+0.08*\d) rectangle ++(0.55,0.75);
 }
 \node[note, anchor=north] (video) at (0.55,0.2) {video\\120 frames};
 
-\node[note] (crop) at (2.0,1.55) {center crop\\$224{\times}224$};
-\node[note] (box)  at (2.0,-0.85) {whole frame,\\black borders};
 \node[frozen, text width=1.75cm] (dino) at (3.85,1.55) {DINOv2 ViT-S/14\\frozen};
 \node[roi, text width=1.75cm] (roivit) at (3.85,-0.85) {DINOv2 ViT-S/14\\last 4 blocks tuned};
-\node[note] (feat) at (5.45,1.55) {$120{\times}384$\\features};
 
-\node[trained, text width=1.85cm] (q)   at (7.35,2.25) {Quality TCN\\$k{=}3$};
-\node[trained, text width=1.85cm] (loc) at (7.35,1.30) {$t_0$ TCN\\$k{=}5$};
-\node[trained, text width=1.85cm] (ev)  at (7.35,0.35) {Presence TCN\\$k{=}5$};
+\node[trained, text width=1.85cm] (q)   at (7.35,2.5) {Quality TCN\\$k{=}3$};
+\node[trained, text width=1.85cm] (loc) at (7.35,1.55) {$t_0$ TCN\\$k{=}5$};
+\node[trained, text width=1.85cm] (ev)  at (7.35,0.6) {Presence TCN\\$k{=}5$};
 \node[roi, text width=1.85cm] (mlp) at (7.35,-0.85) {MLP per frame\\+ mirror avg.};
 
-\node[outtext] (o1) at (8.5,2.25) {blur, reflections,\\blood, occlusion\\(each frame)};
-\node[outtext] (o2) at (8.5,1.30) {$t_0$ frame};
-\node[outtext] (o3) at (8.5,0.35) {$t_0$ visible?\\(video)};
+\node[outtext] (o1) at (8.5,2.5) {blur, reflections,\\blood, occlusion\\(each frame)};
+\node[outtext] (o2) at (8.5,1.55) {$t_0$ frame};
+\node[outtext] (o3) at (8.5,0.6) {$t_0$ visible?\\(video)};
 \node[outtext] (o4) at (8.5,-0.85) {ROI absent\\(each frame)};
 
-\draw[link] (0.95,0.75) -- ++(0.25,0) |- (crop.west);
-\draw[link] (0.95,0.75) -- ++(0.25,0) |- (box.west);
-\draw[link] (crop) -- (dino);
-\draw[link] (box) -- (roivit);
-\draw[link] (dino) -- (feat);
-\draw[link] (feat.east) -- ++(0.15,0) |- (q.west);
-\draw[link] (feat.east) -- ++(0.15,0) |- (loc.west);
-\draw[link] (feat.east) -- ++(0.15,0) |- (ev.west);
+% video -> both encoders: one trunk, labels above each branch
+\draw[line width=0.55pt] (0.95,0.75) -- (1.2,0.75);
+\draw[link] (1.2,0.75) |- node[pos=0.75, above, note] {center crop\\$224{\times}224$} (dino.west);
+\draw[link] (1.2,0.75) |- node[pos=0.75, above, note] {whole frame} (roivit.west);
+% features -> three TCNs
+\coordinate (split) at (6.15,1.55);
+\draw[line width=0.55pt] (dino.east) -- node[above, note] {$120{\times}384$} (split);
+\draw[link] (split) |- (q.west);
+\draw[link] (split) -- (loc.west);
+\draw[link] (split) |- (ev.west);
 \draw[link] (roivit) -- (mlp);
 \draw[link] (q) -- (o1);
 \draw[link] (loc) -- (o2);
@@ -74,7 +73,8 @@
   \fill[paperblue] (\x*\dx+1.64,2) circle (1.6pt);
 }
 \fill[paperorange] (1.64,3) circle (2.2pt);
-\draw[black!55, |-|] (-7*\dx+1.64,-0.4) -- node[below, note] {15 frames after 3 layers; 255 after 7} (7*\dx+1.64,-0.4);
+\draw[black!55, |-|] (-7*\dx+1.64,-0.35) -- (7*\dx+1.64,-0.35);
+\node[note, anchor=north] at (1.64,-0.5) {15 frames after 3 layers; 255 after 7};
 \node[note, anchor=south] at (1.64,3.15) {one output frame};
 \end{scope}
 \end{tikzpicture}

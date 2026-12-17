@@ -27,7 +27,7 @@ NAMES = {
     "branched_cnn": "Branched CNN",
     "resnet_tcn": "ResNet-18 + TCN",
     "dinov2_tcn": "DINOv2 + TCN",
-    "final": "Final model",
+    "final": "Task-Decoupled DINOv2-TCN",
 }
 SHORT = {"blurry": "Blur", "roi": "ROI abs.", "reflections": "Refl.", "blood": "Blood", "occlusion": "Occl."}
 STEP_NAMES = {
@@ -35,7 +35,7 @@ STEP_NAMES = {
     ("branched_cnn", "resnet_tcn"): "Branched CNN $\\to$ ResNet+TCN",
     ("resnet_tcn", "dinov2_tcn"): "ResNet $\\to$ DINOv2 features",
     ("dinov2_tcn", "final"): "+ ROI branch, $t_0$ TCNs",
-    ("simple_cnn", "final"): "Simple CNN $\\to$ final",
+    ("simple_cnn", "final"): "Simple CNN $\\to$ Task-Decoupled",
 }
 COLORS = {
     "simple_cnn": "#9a9a9a",
@@ -92,7 +92,7 @@ def _cv(cv: dict, model: str, key: str, digits: int = 2, interval: bool = True) 
 
 
 def _name(model: str) -> str:
-    return r"\textbf{Final model}" if model == "final" else NAMES[model]
+    return r"\textbf{Task-Decoupled DINOv2-TCN}" if model == "final" else NAMES[model]
 
 
 def main_table(comparison: dict) -> str:
@@ -157,7 +157,7 @@ def test_table(comparison: dict) -> str:
     rows = [
         r"\begin{tabular}{@{}lc@{}}",
         r"\toprule",
-        r"Metric (45 test videos) & Final model \\",
+        r"Metric (45 test videos) & Value \\",
         r"\midrule",
         f"Macro AUC & {_ci(record, 'macro_auc')} \\\\",
         f"Macro AP & {_ci(record, 'macro_ap')} \\\\",
@@ -193,6 +193,27 @@ def per_label_table(comparison: dict) -> str:
     return "\n".join(rows)
 
 
+def calibration_table(manifest: dict, manifest_dir: Path) -> str:
+    """Share of truly positive frames by score bin, pooled over the CV folds' validation videos."""
+    base = (manifest_dir / manifest["base"]).resolve()
+    frames = [load_frames(manifest["splits"][f"fold{k}"]["final"], base) for k in range(1, 6)]
+    targets = np.vstack([f[1] for f in frames])
+    scores = np.vstack([f[2] for f in frames])
+    edges = (0.0, 0.1, 0.3, 0.5, 0.7, 0.9, 1.0)
+    rows = [
+        r"\begin{tabular}{@{}l" + "c" * len(LABELS) + r"@{}}",
+        r"\toprule",
+        "Score & " + " & ".join(SHORT[l] for l in LABELS) + r" \\",
+        r"\midrule",
+    ]
+    for low, high in zip(edges[:-1], edges[1:]):
+        inside = (scores >= low) & ((scores < high) if high < 1 else (scores <= high))
+        cells = [f"{100 * targets[inside[:, j], j].mean():.0f}\\,\\%" for j in range(len(LABELS))]
+        rows.append(f"{low:.1f}--{high:.1f} & " + " & ".join(cells) + r" \\")
+    rows += [r"\bottomrule", r"\end{tabular}"]
+    return "\n".join(rows)
+
+
 def fold_figure(comparison: dict, path: Path) -> None:
     """Macro AP of each model in each fold: levels vary between folds, the ranking less."""
     cv = comparison["cv"]["models"]
@@ -203,7 +224,7 @@ def fold_figure(comparison: dict, path: Path) -> None:
     for fold in range(values.shape[1]):
         axis.plot(x, values[:, fold], color="#b8b8b8", lw=0.9, marker="o", ms=2.5, zorder=1)
     axis.plot(x, values.mean(axis=1), color="#C0592B", lw=1.8, marker="o", ms=4, zorder=2, label="mean of 5 folds")
-    axis.set_xticks(x, [NAMES[m].replace(" + ", "\n+ ").replace("Final model", "Final\nmodel") for m in models], fontsize=6.5)
+    axis.set_xticks(x, [NAMES[m].replace(" + ", "\n+ ").replace(" CNN", "\nCNN").replace("Task-Decoupled DINOv2-TCN", "Task-Decoupled\nDINOv2-TCN") for m in models], fontsize=6.5)
     axis.set_ylabel("Macro AP", fontsize=7)
     axis.tick_params(axis="y", labelsize=6.5)
     axis.plot([], [], color="#b8b8b8", lw=0.9, marker="o", ms=2.5, label="one fold")
@@ -254,6 +275,7 @@ def main() -> None:
     (ROOT / "tables/per_label.tex").write_text(per_label_table(comparison) + "\n")
     (ROOT / "tables/steps.tex").write_text(steps_table(comparison) + "\n")
     (ROOT / "tables/test.tex").write_text(test_table(comparison) + "\n")
+    (ROOT / "tables/calibration.tex").write_text(calibration_table(manifest, manifest_path.parent) + "\n")
     roc_figure(manifest, manifest_path.parent, ROOT / "figures/roc_validation.pdf")
     fold_figure(comparison, ROOT / "figures/folds.pdf")
 

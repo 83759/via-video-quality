@@ -272,3 +272,28 @@ python -m unittest discover -s tests -v
 ```
 
 Run `./scripts/submit.sh --help` for options.
+
+## Reproducing the report
+
+All commands run from the repository root; the report's numbers come from the
+saved predictions of these runs.
+
+```sh
+# Task-Decoupled DINOv2-TCN on the validation split, then once on the test set
+python src/main.py --experiment dinov2_final --config config.json
+python src/main.py --experiment dinov2_final_evaluate --config config.json \
+  --checkpoint RUN/best_roi.pt --final-test
+# Candidate settings of every branch, and the baselines, on each CV split
+# (S is holdout or fold1 to fold5)
+python src/main.py --experiment dinov2_final_cv --config config.json --split S
+python src/main.py --experiment model_comparison --config config.json --split S
+```
+
+`report/scripts/build_manifest.py RESULTS FINAL_RUN TEST_RUN report/scripts/manifest.json`
+selects each branch's setting by its mean over the folds and lists the runs;
+`mise run report-score` then scores them into `report/data/comparison.json`
+(`compare_models.py`, several minutes), and `mise run report` rebuilds the tables
+and figures from that file (`build_assets.py`) and compiles `report/main.pdf` in
+a few seconds.
+`scripts/download_models.sh` downloads the released ONNX models and
+`src/predict_video.py` runs them on one video.

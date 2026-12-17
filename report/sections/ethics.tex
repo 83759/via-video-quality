@@ -1,15 +1,13 @@
-The main stakeholders are the screened women, the clinicians who record the exam, and the clinics that would rely on the tool.
-The main risk is false reassurance.
-If the model misses a defect, a clinician may accept an exam where the cervix was not properly visible, and a lesion may be missed or follow-up delayed.
-The opposite error wastes scarce clinic time or discards useful frames.
-Our model predicts image defects and the acid timing; it does not detect cancer, and ``no defect'' does not mean the exam is adequate.
-We measured this risk rather than assuming it away: defects are concentrated in few videos, so we report video-level confidence intervals and cross-validation, and we show a test video where ROI absence is almost completely missed and frames where model and annotation disagree.
-The scores are not calibrated probabilities, each video was labelled by a single annotator, and all data come from one programme and one type of device.
-The tool should therefore only assist a clinician, who keeps the final decision, and it needs a prospective evaluation in new clinics before any clinical use.
+The people affected are the screened women, the clinicians who record the exam and the clinics that would rely on the tool.
+The main risk is false reassurance: if the model misses a defect, a clinician may accept an exam where the cervix was not properly visible, and a lesion may be missed.
+The opposite error wastes clinic time.
+Our model checks image quality and the acid timing; it does not detect cancer, and ``no defect'' does not mean the exam is adequate.
+Its scores overestimate the chance of a defect (Appendix~\ref{app:results}), and it was trained on one programme, one recording setup and one annotator.
+It should therefore only assist a clinician, who keeps the final decision, and be evaluated in new clinics before any clinical use.
+We reported its failures openly: confidence intervals, the test video where ROI absence is missed, and frames where model and annotation disagree.
 
-Cervical images are intimate health data from women in Cameroon.
-This report shows only four cropped frames (Fig.~\ref{fig:examples}), chosen to explain model errors, without case identifiers or image metadata; all other results are aggregate statistics.
-The web app processes images on the phone and uploads nothing, but images can remain in the browser cache or on a lost phone; clinic-managed devices and deletion after each exam would reduce this risk.
-Patients who receive free screening may feel unable to refuse secondary research use of their images.
-Use of the data must therefore follow the original consent and local approvals, and the benefits should be shared with the Cameroonian partners, as the CIOMS guidelines require~\cite{cioms2016}.
-We did not audit these approvals ourselves; this remains the responsibility of the hosting lab before any wider use.
+Cervical images are intimate health data.
+The videos we received are anonymous: they carry only case numbers, with no names or other patient identifiers.
+This report shows four cropped frames (Fig.~\ref{fig:examples}) to explain errors, and otherwise only aggregate statistics.
+The web app uploads nothing, but images can remain on a lost phone, so clinics should use managed devices and delete images after each exam.
+Women who receive free screening may feel unable to refuse research use of their images, so use of the data must follow the original consent and local approvals, and its benefits should be shared with the Cameroonian partners, as the CIOMS guidelines require~\cite{cioms2016}.

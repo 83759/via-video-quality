@@ -1,12 +1,10 @@
-We built a prototype web app (\texttt{webapp/} in the repository) to run the final model on a phone.
-It takes one photo per second with the rear camera, 120 photos in total.
-It then runs the model in the browser with ONNX Runtime Web~\cite{onnxruntime} and shows, for each photo, the five defect flags, and for the video, whether $t_0$ is visible and its frame.
-Nothing is uploaded: the photos and the results stay on the phone and can be saved as a ZIP or a CSV file.
+\textbf{The app.}
+The web app (\texttt{webapp/} in the repository) runs the Task-Decoupled DINOv2-TCN trained on the validation split, the model of Table~\ref{tab:test}, on a phone, so a clinic needs no equipment beyond a smartphone and a tripod.
+It takes one photo per second with the rear camera, 120 photos in total, then runs the model in the browser with ONNX Runtime Web~\cite{onnxruntime} and shows the five defect flags of each photo and, for the video, whether $t_0$ is visible and its frame.
+Nothing is uploaded: the photos and results stay on the phone and can be saved as a ZIP or CSV file.
 The image models use the phone GPU through WebGPU when the browser supports it, and the CPU otherwise.
-
-The five networks are exported to ONNX with weights stored in 16-bit floats and computed in 32-bit floats.
-The export script compares the ONNX outputs with PyTorch on a short video and stops if any output differs by more than 0.01.
-The download is 88.6 MB: 43.5 MB for the shared DINOv2, 44.0 MB for the ROI branch and 1.0 MB for the three TCNs.
-It is cached after the first visit, so the app then works offline.
-The app runs the final model trained on the validation split, the model whose results are reported in this paper.
 \tbd{TODO: inference time on phones (download, per photo, and for the whole video), to be measured.}
+
+\textbf{Model weights.}
+The five networks are exported to ONNX with 16-bit weights and 32-bit computation; the export stops if any output differs from PyTorch by more than 0.01 on a test video.
+The download is 88.6 MB (43.5 MB for the shared DINOv2, 44.0 MB for the ROI branch, 1.0 MB for the three TCNs) and is cached after the first visit, so the app then works offline.

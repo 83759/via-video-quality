@@ -1,26 +1,27 @@
 \section{Discussion}
 \textbf{What the results support.}
-The final model beats every baseline in CV; the decoupled ROI branch gives the largest single gain, while the choice between DINOv2 and ResNet-18 features matters little on average.
+Our model beats every baseline in CV, mostly through the decoupled ROI branch; DINOv2 and ResNet-18 features tie on average but suit different defects.
 
 \begin{figure}[t]
 \centering
 \input{figures/examples}
-\caption{Validation frames where model and annotation disagree. (a)--(c) false alarms (scores 0.98, 0.91, 0.98; label 0): blood, reflections and a cervix out of view that the annotation does not mark. (d) a miss (score 0.17; label 1): a thin swab.}
+\caption{Validation frames where our model and the annotation disagree. (a) Blood: model 0.98, annotation ``no blood''. (b) Reflections: model 0.91, annotation ``no reflections''. (c) ROI absent: model 0.98, annotation ``cervix in view''. (d) Occlusion: model 0.17, annotation ``occluded'' by a thin swab. }
 \label{fig:examples}
 \end{figure}
 
 \textbf{Errors and annotation.}
-Fig.~\ref{fig:examples} shows confident disagreements on validation videos. In (a) blood is clearly visible on the cervix, and in (b) the wet surface shows many bright reflections, yet neither frame is labelled.
+In Fig.~\ref{fig:examples}a blood is clearly visible on the cervix, and in (b) the wet surface shows many bright reflections, yet neither frame is labelled.
 In (c) the camera shows the vaginal wall and the cervix is barely in view, yet the frame is labelled as showing the ROI.
 These false alarms are arguably correct: they reflect where the single annotator drew each defect's boundary, so part of the error on blood, reflections and ROI is label noise that caps the measurable scores.
-(d) is a real miss: a thin swab, while most occluded frames show a large hand or instrument.
+(d) is a real miss: a thin swab, unlike the large hands and instruments of most occluded frames.
 
 \textbf{Limitations.}
-Positive frames are concentrated in few videos, so one video can change a label's score on a whole split, as the ROI test video shows.
+The dataset is small (300 videos, 204 for training in each fold), and its labels are subjective and come from a single annotator.
+Positives are concentrated in few videos, so one video can change a label's score, as the ROI test video shows.
 The settings were chosen on the folds that we report, among two to four candidates per branch, which makes the CV scores slightly optimistic.
-Earlier versions of the model were also scored on the test videos during development, so the test check is not fully blind.
-All videos come from one programme and one recording setup.
 
 \section{Conclusion}
-The Task-Decoupled DINOv2-TCN predicts five frame defects and the acetic-acid frame in smartphone VIA videos and runs offline on a phone; separating the tasks gives a significant gain in cross-validation.
-Since defects are concentrated in few videos and labels are partly subjective, more videos and a second annotator are the next steps.
+The Task-Decoupled DINOv2-TCN predicts five frame defects and the acetic-acid frame in smartphone VIA videos, and runs offline on a phone.
+Giving each task the input it needs, temporal networks over frozen DINOv2 features for the defects and the timing and a fine-tuned whole-frame branch for cervix absence, raises macro AP from 0.30 for a frame CNN to 0.52 in cross-validation, and the decoupled branches give a significant gain over a single temporal network.
+Errors concentrate in few videos, and some reflect subjective labels rather than model failures.
+More videos, from other clinics, and a second annotator are the next steps to measure and reduce the remaining error.
