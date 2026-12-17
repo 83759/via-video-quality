@@ -1,80 +1,58 @@
 \section{Results}
 
 \begin{table*}[t]
-\caption{Model comparison. Scores are macro averages over the five labels. Validation: the 51 shared validation videos, with 95\% video-bootstrap CIs. CV: mean $\pm$ SD over five folds. F1 uses the threshold fitted on the evaluated videos. $t_0$ MAE is computed on videos with visible $t_0$; the CNNs do not predict $t_0$.}
+\caption{Model comparison (macro scores over the five labels). CV: mean over five folds with its 95\% CI. $t_0$ errors on videos with visible $t_0$; ``max'': worst over all CV videos. Validation split: the 51 videos of the app model, 95\% video-bootstrap CI.}
 \label{tab:main}
 \centering\footnotesize\setlength{\tabcolsep}{4pt}
 \input{tables/main_results}
 \end{table*}
 
-\begin{figure*}[t]
+\subsection{Comparison}
+In cross-validation the final model has the highest macro AUC, AP and F1 (Table~\ref{tab:main}).
+Macro AP rises from 0.30 for the Simple CNN to 0.52 [0.46, 0.59] for the final model.
+Across folds (Fig.~\ref{fig:folds}), scores vary by up to 0.2 AP, because each fold holds different rare-defect videos, but the final model is the best in four of the five folds and beats DINOv2 + TCN in all five.
+The validation split gives the same ranking with higher scores (final AP 0.61): it is easier than the average fold.
+
+\begin{figure}[t]
 \centering
-\includegraphics[width=\textwidth]{figures/roc_validation.pdf}
-\caption{ROC curves per label on the 51 validation videos. The dotted line is a random classifier.}
-\label{fig:roc}
-\end{figure*}
+\includegraphics[width=\columnwidth]{figures/folds.pdf}
+\caption{Macro AP of each model in each CV fold (grey) and their mean (orange). The level changes from fold to fold, the ranking much less.}
+\label{fig:folds}
+\end{figure}
 
-\subsection{Main comparison}
-Table~\ref{tab:main} compares all models on the same validation videos and on the same five folds.
-The final model has the highest macro AP and F1 on validation.
-Its CIs overlap with those of the other models, so the table alone does not show that it is better.
-Table~\ref{tab:steps} therefore tests each change with paired comparisons.
-
-On validation, macro AUC is about 0.86 for the three TCN models, while AP differs.
-Fig.~\ref{fig:roc} explains this.
-Defects are rare, so the ROC curve is dominated by the many negative frames.
-A model can reach a high AUC and still raise many false alarms among the few positives; AP measures this, AUC does not.
-Occlusion is easy for the TCN models (AUC 0.99) but less so for the frame-level CNNs (0.88 and 0.93).
-Reflections are the hardest label (AUC 0.61--0.75).
-Among the TCN models, ROI shows the largest gap: AUC 0.93 with ResNet-18 features, 0.98 with DINOv2 features and 1.00 with the ROI branch.
-Per-label scores are in Appendix~\ref{app:results}.
-
-\subsection{One change at a time}
 \begin{table}[t]
-\caption{Effect of each change on macro AUC and AP. Validation: paired video bootstrap. CV: paired $t$-test over five folds (df${}=4$).}
+\caption{Effect of each step of Section~\ref{sec:steps}: CV mean difference with paired $t$-test; validation split with paired bootstrap.}
 \label{tab:steps}
 \centering\footnotesize\setlength{\tabcolsep}{3pt}
 \resizebox{\columnwidth}{!}{\input{tables/steps}}
 \end{table}
 
-Table~\ref{tab:steps} adds one change at a time.
-Per-label heads (Simple $\to$ Branched CNN) and pretrained features with time context (Branched CNN $\to$ ResNet-18 + TCN) give no significant change on either evaluation ($p\geq0.12$).
-Replacing ResNet-18 by DINOv2 features gives no significant change, on validation or in CV ($p \geq 0.13$).
-The per-label differences go both ways: ResNet-18 features score higher on reflections and DINOv2 features on occlusion and ROI (Appendix~\ref{app:results}).
-We do not test these per-label differences, so we draw no conclusion from them.
-Adding the ROI branch is the only change that is significant on both evaluations.
-Macro AP rises by 0.069 on validation ($p<0.001$) and by 0.050 in CV ($p=0.004$).
-This gain comes from the ROI label alone, since the other four outputs are the same (CV ROI AP 0.37 to 0.62).
-Over all steps, the final model beats the Simple CNN in macro AP on both evaluations: $+0.159$ on validation ($p=0.03$) and $+0.155$ in CV ($p=0.001$).
-
-\subsection{Robustness across folds}
-CV scores are lower than validation scores for every model.
-For the final model, macro AP is 0.61 on validation but $0.49\pm0.10$ in CV, with folds between 0.39 and 0.60.
-The validation split is thus a favourable split.
-It was also used to choose the settings, which can make it optimistic.
-Variation is largest for labels concentrated in few videos.
-Over the five folds, blood AP ranges from 0.16 to 0.90 and blur AUC from 0.41 to 0.82.
-Occlusion, present in many videos, stays stable (AUC 0.97--0.99).
-A single 51-video split is therefore not enough to rank models.
-
-The Branched CNN shows this most clearly.
-On the validation split its macro AP equals that of DINOv2 + TCN (0.54).
-In CV it falls to $0.36\pm0.06$, the largest drop of all models.
-Its validation score comes from a favourable split, not from the model.
-In CV the two CNNs have the lowest scores (macro AP 0.33 and 0.36).
+\subsection{One step at a time}
+In Table~\ref{tab:steps}, per-label branches raise CV macro AP by 0.065 ($p=0.04$).
+Pretrained features with time context add 0.087 AP and 0.064 AUC, but vary between folds and are not significant ($p=0.16$ and $0.06$).
+DINOv2 and ResNet-18 features give the same macro scores ($p\geq0.64$), but DINOv2 is more stable across folds.
+Per label, ResNet-18 features are better on reflections (AP 0.46 vs 0.30) and DINOv2 features on occlusion (0.80 vs 0.65); these per-label differences are not tested (Appendix~\ref{app:results}).
+The separate ROI branch and $t_0$ TCNs add 0.052 AP ($p=0.02$) and 0.016 AUC ($p=0.02$).
+This gain comes from ROI absence, whose CV AP rises from 0.45 to 0.71; the other four labels come from the same quality TCN.
+Over all steps, macro AP rises by 0.22 ($p=0.004$).
 
 \subsection{Acetic-acid timing}
-On validation, the final model has the lowest $t_0$ MAE (0.43 frames, 14 videos).
-In CV the three TCN models are close (0.81 to 0.85 frames) and the paired tests are not significant ($p\geq0.77$).
-We cannot conclude that one $t_0$ model is better.
-Only the final model scores $t_0$ visibility.
-Its presence AUC is 0.96 on validation and $0.85\pm0.02$ in CV.
+In CV the final model locates $t_0$ with an MAE of 0.78 frames, against 1.09 for DINOv2 + TCN and 0.94 for ResNet-18 + TCN.
+Its worst error is 10 frames, against 14 and 13.
+With about 16 visible-$t_0$ videos per fold, the MAE difference is not significant ($p=0.23$).
+The presence TCN separates videos with and without visible $t_0$ with an AUC of 0.89 [0.77, 1.00].
 
-\subsection{Test set check}
-We ran the final model once on the 45 test videos, with the validation thresholds.
-Macro AUC is 0.87 [0.81, 0.92], AP 0.56 [0.48, 0.65] and F1 0.53.
-These values fall inside the CV range.
-ROI absence fails (AP 0.16, F1 0.15).
-One test video holds 120 of the 131 ROI-absent test frames; in it the cervix is in view but small.
-$t_0$ MAE is 0.81 frames on 16 videos.
-The presence score finds all 16 visible-$t_0$ videos and rejects 23 of the 29 others (AUC 0.97).
+\begin{table}[t]
+\caption{Final model on the 45 test videos (95\% video-bootstrap CI).}
+\label{tab:test}
+\centering\scriptsize
+\input{tables/test}
+\end{table}
+
+\subsection{Test set}
+We ran the app model once on the 45 test videos, with thresholds from the validation split (Table~\ref{tab:test}).
+Macro AUC (0.87), AP (0.56) and F1 (0.53) fall within the CV intervals; accuracy (0.86) is high mainly because most frames have no defect.
+ROI absence fails: one test video holds 120 of the 131 ROI-absent test frames, and in it the cervix is in view but small.
+Without this video only 11 ROI-absent frames remain, so its AP (0.22) is unreliable, while its AUC is 0.96.
+$t_0$ is located within 0.81 frames on average and at most 3 frames, and its visibility is detected with an AUC of 0.97.
+A web app runs this model offline on a phone (Appendix~\ref{app:webapp}); \tbd{TODO: phone inference time}.

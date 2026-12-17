@@ -31,7 +31,7 @@ COMPARISONS = (
     ("dinov2_tcn", "final"),
     ("simple_cnn", "final"),
 )
-MACROS = ("macro_f1", "macro_auc", "macro_ap")
+MACROS = ("macro_f1", "macro_auc", "macro_ap", "macro_acc")
 SEED = 42
 
 
@@ -99,9 +99,10 @@ def frame_metrics(targets: np.ndarray, scores: np.ndarray, thresholds: np.ndarra
         truth, score = targets[:, column], scores[:, column]
         both = len(np.unique(truth)) == 2
         result[f"{label}_f1"] = f1_at(truth, score, thresholds[column])
+        result[f"{label}_acc"] = float(np.mean((score >= thresholds[column]) == (truth == 1)))
         result[f"{label}_auc"] = float(roc_auc_score(truth, score)) if both else np.nan
         result[f"{label}_ap"] = float(average_precision_score(truth, score)) if both else np.nan
-    for metric in ("f1", "auc", "ap"):
+    for metric in ("f1", "auc", "ap", "acc"):
         result[f"macro_{metric}"] = float(np.nanmean([result[f"{l}_{metric}"] for l in LABELS]))
     return result
 
@@ -125,6 +126,7 @@ def read_t0(spec: dict, base: Path, presence_threshold: float | None = None) -> 
         "mae": float(errors_array.mean()),
         "exact": float(np.mean(errors_array == 0)),
         "within_1": float(np.mean(errors_array <= 1)),
+        "max_error": int(errors_array.max()),
     }
     if presence_score:
         truth, score = np.array(presence_truth), np.array(presence_score)
@@ -140,6 +142,26 @@ def read_t0(spec: dict, base: Path, presence_threshold: float | None = None) -> 
             presence_recall=float(np.mean(score[truth == 1] >= threshold)),
             videos=len(truth),
         )
+    return record
+
+
+def roi_without_top_video(loaded: dict, keys) -> dict:
+    """ROI scores without the video holding the most ROI-absent frames."""
+    roi = LABELS.index("roi")
+    cases = np.array([case for case, _ in keys])
+    targets = next(iter(loaded.values()))[0]
+    counts = {case: int(targets[cases == case, roi].sum()) for case in np.unique(cases)}
+    top = max(counts, key=counts.get)
+    keep = cases != top
+    record = {"removed_frames": len(keys) - int(keep.sum()), "removed_positive": counts[top], "models": {}}
+    for model, (model_targets, scores, thresholds) in loaded.items():
+        truth, score = model_targets[keep, roi], scores[keep, roi]
+        record["models"][model] = {
+            "auc": float(roc_auc_score(truth, score)),
+            "ap": float(average_precision_score(truth, score)),
+            "f1": f1_at(truth, score, thresholds[roi]),
+            "positive_frames": int(truth.sum()),
+        }
     return record
 
 
@@ -208,7 +230,7 @@ def main() -> None:
             }
             if split_name.startswith("fold"):
                 t0 = split_record["models"][model]["t0"] or {}
-                extra = {f"t0_{k}": t0[k] for k in ("mae", "exact") if k in t0}
+                extra = {f"t0_{k}": t0[k] for k in ("mae", "exact", "max_error") if k in t0}
                 if "presence_auc" in t0:
                     extra["presence_auc"] = t0["presence_auc"]
                 for key, value in {**metrics, **extra}.items():
@@ -217,6 +239,7 @@ def main() -> None:
         split_record["videos"] = len(cases)
         split_record["frames"] = len(reference_keys)
         split_record["positive_frames"] = dict(zip(LABELS, reference_targets.sum(0).tolist()))
+        split_record["roi_without_top_video"] = roi_without_top_video(loaded, reference_keys)
 
         if split_name in manifest.get("bootstrap", ["holdout"]) and args.bootstrap:
             draws = bootstrap(loaded, reference_keys, args.bootstrap)
@@ -245,7 +268,15 @@ def main() -> None:
     for model, values in fold_values.items():
         if values:
             cv["models"][model] = {
-                key: {"mean": float(np.mean(v)), "sd": float(np.std(v, ddof=1)), "folds": v}
+                key: {
+                    "mean": float(np.mean(v)),
+                    "sd": float(np.std(v, ddof=1)),
+                    # 95% CI of the mean over folds (t distribution, df = folds - 1).
+                    "ci95_half_width": float(
+                        stats.t.ppf(0.975, len(v) - 1) * np.std(v, ddof=1) / np.sqrt(len(v))
+                    ),
+                    "folds": v,
+                }
                 for key, v in values.items()
             }
     for first, second in COMPARISONS:

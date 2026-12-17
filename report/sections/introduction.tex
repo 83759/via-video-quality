@@ -5,19 +5,20 @@ In visual inspection with acetic acid (VIA), a clinician applies diluted acetic 
 A smartphone on a tripod can record this exam for remote review and automatic analysis~\cite{vinals2021,vinals2023}.
 
 Many recorded frames are unusable.
-The wet cervix causes specular reflections.
-The patient can move, which blurs the image or moves the cervix out of the field of view.
-The clinician must pass in front of the camera to apply the acid, which occludes the cervix.
-Blood can also cover the tissue.
-These artifacts are multifactorial and can occur together in one frame.
-Automatic analysis of the acetic-acid reaction also needs the frame where the acid is applied ($t_0$), and this moment is often not recorded.
+The wet cervix causes reflections, patient movement blurs the image or moves the cervix out of view, the clinician occludes the cervix when applying the acid, and blood can cover the tissue.
+These artifacts have several causes and can occur together.
+Automatic analysis of the reaction to the acid also needs the frame where the acid is applied ($t_0$).
+This moment is often outside the recording: it is visible in only 95 of our 300 videos.
 
-We build an upstream quality-control step, not a diagnostic model.
-For every frame, it predicts five defects: blur, absent region of interest (ROI), reflections, blood and occlusion.
+We build a quality-control step that runs before any diagnosis.
+For every frame, it predicts five defects: blur, absent region of interest (ROI, the cervix), reflections, blood and occlusion.
 For every video, it predicts whether $t_0$ is visible and, if so, at which frame.
+Our model, the \emph{Task-Decoupled DINOv2-TCN}, describes each frame with frozen DINOv2 features~\cite{oquab2024} and models time with temporal convolutional networks (TCNs)~\cite{lea2017,bai2018}.
+It gives each task the input it needs: the four temporal defects, ROI absence and $t_0$ each have their own branch.
 Our contributions are:
 \begin{itemize}
-\item a final model that combines frozen DINOv2 features, temporal convolutional networks (TCNs) and a separate fine-tuned ROI branch;
-\item a comparison of five models on the same validation videos, with video-level confidence intervals and five-fold cross-validation;
-\item an analysis of why results vary so much between splits.
+\item the Task-Decoupled DINOv2-TCN, which separates defects lasting several seconds, ROI absence (a property of one whole frame) and the timing of $t_0$;
+\item a step-by-step comparison from a CNN trained from scratch to the final model, in five-fold cross-validation over whole videos, which also chooses every branch's settings;
+\item an error analysis showing that defects are concentrated in few videos and that some errors reflect subjective annotations;
+\item a phone web app that runs the model offline.
 \end{itemize}

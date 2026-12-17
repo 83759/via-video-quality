@@ -1,42 +1,80 @@
-% Final model. Grey = frozen, blue = trained, orange = ROI branch (partly fine-tuned).
-\resizebox{\columnwidth}{!}{%
+% (a) Task-Decoupled DINOv2-TCN. Grey = frozen, blue = trained, orange = fine-tuned ROI branch.
+% (b) Dilated temporal convolutions: the frames one output frame sees.
 \begin{tikzpicture}[
-  font=\sffamily\footnotesize,
-  box/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, minimum height=0.8cm},
-  frozen/.style={box, draw=black!55, fill=black!7},
+  font=\sffamily\scriptsize,
+  box/.style={draw, rounded corners=2pt, align=center, inner sep=2.5pt, minimum height=0.75cm},
+  frozen/.style={box, draw=black!55, fill=black!6},
   trained/.style={box, draw=paperblue, fill=paperblue!10},
   roi/.style={box, draw=paperorange, fill=paperorange!12},
-  outtext/.style={align=left, inner sep=1pt},
-  link/.style={-{Latex[length=1.6mm]}, line width=0.6pt},
+  note/.style={align=center, inner sep=1pt, text=black!70},
+  outtext/.style={align=left, inner sep=1pt, anchor=west},
+  link/.style={-{Latex[length=1.5mm]}, line width=0.55pt},
+  panel/.style={font=\sffamily\footnotesize\bfseries, anchor=north west},
 ]
-\node[box, text width=1.25cm] (in) at (0,0) {120 frames\\(1 per s)};
-
-\node[frozen, text width=2.0cm] (dino) at (2.55,0.95) {DINOv2 ViT-S/14\\center crop\\384-D per frame};
-\node[roi, text width=2.0cm] (roivit) at (2.55,-1.35) {DINOv2 ViT-S/14\\whole frame\\last 4 blocks tuned};
-
-\node[trained, text width=1.75cm] (q) at (5.35,1.9) {Quality TCN\\($k{=}3$)};
-\node[trained, text width=1.75cm] (loc) at (5.35,0.95) {$t_0$ TCN\\($k{=}5$)};
-\node[trained, text width=1.75cm] (ev) at (5.35,0.0) {Presence TCN\\($k{=}5$)};
-\node[roi, text width=1.75cm] (mlp) at (5.35,-1.35) {Frame MLP\\+ mirror avg.};
-
-\node[outtext, anchor=west] (o1) at (6.45,1.9) {blur, reflections,\\blood, occlusion\\(per frame)};
-\node[outtext, anchor=west] (o2) at (6.45,0.95) {$\hat t_0$ (frame)};
-\node[outtext, anchor=west] (o3) at (6.45,0.0) {$t_0$ visible?\\(per video)};
-\node[outtext, anchor=west] (o4) at (6.45,-1.35) {ROI absent\\(per frame)};
-
-\draw[link] (in.east) -- ++(0.25,0) |- (dino.west);
-\draw[link] (in.east) -- ++(0.25,0) |- (roivit.west);
-\draw[link] (dino.east) -- ++(0.2,0) |- (q.west);
-\draw[link] (dino.east) -- (loc.west);
-\draw[link] (dino.east) -- ++(0.2,0) |- (ev.west);
-\draw[link] (roivit.east) -- (mlp.west);
-\draw[link] (q.east) -- (o1.west);
-\draw[link] (loc.east) -- (o2.west);
-\draw[link] (ev.east) -- (o3.west);
-\draw[link] (mlp.east) -- (o4.west);
-
-\node[frozen, minimum height=0.3cm, inner sep=1.5pt] (l1) at (0.6,-2.45) {frozen};
-\node[trained, minimum height=0.3cm, inner sep=1.5pt, anchor=west] (l2) at ([xshift=4pt]l1.east) {trained};
-\node[roi, minimum height=0.3cm, inner sep=1.5pt, anchor=west] at ([xshift=4pt]l2.east) {ROI branch (fine-tuned)};
-\end{tikzpicture}%
+% ---------------- (a) model ----------------
+\node[panel] at (-0.2,2.55) {(a)};
+\foreach \d in {2,1,0} {
+  \draw[black!55, fill=white] (0.15+0.08*\d,0.25+0.08*\d) rectangle ++(0.55,0.75);
 }
+\node[note, anchor=north] (video) at (0.55,0.2) {video\\120 frames};
+
+\node[note] (crop) at (2.0,1.55) {center crop\\$224{\times}224$};
+\node[note] (box)  at (2.0,-0.85) {whole frame,\\black borders};
+\node[frozen, text width=1.75cm] (dino) at (3.85,1.55) {DINOv2 ViT-S/14\\frozen};
+\node[roi, text width=1.75cm] (roivit) at (3.85,-0.85) {DINOv2 ViT-S/14\\last 4 blocks tuned};
+\node[note] (feat) at (5.45,1.55) {$120{\times}384$\\features};
+
+\node[trained, text width=1.85cm] (q)   at (7.35,2.25) {Quality TCN\\$k{=}3$};
+\node[trained, text width=1.85cm] (loc) at (7.35,1.30) {$t_0$ TCN\\$k{=}5$};
+\node[trained, text width=1.85cm] (ev)  at (7.35,0.35) {Presence TCN\\$k{=}5$};
+\node[roi, text width=1.85cm] (mlp) at (7.35,-0.85) {MLP per frame\\+ mirror avg.};
+
+\node[outtext] (o1) at (8.5,2.25) {blur, reflections,\\blood, occlusion\\(each frame)};
+\node[outtext] (o2) at (8.5,1.30) {$t_0$ frame};
+\node[outtext] (o3) at (8.5,0.35) {$t_0$ visible?\\(video)};
+\node[outtext] (o4) at (8.5,-0.85) {ROI absent\\(each frame)};
+
+\draw[link] (0.95,0.75) -- ++(0.25,0) |- (crop.west);
+\draw[link] (0.95,0.75) -- ++(0.25,0) |- (box.west);
+\draw[link] (crop) -- (dino);
+\draw[link] (box) -- (roivit);
+\draw[link] (dino) -- (feat);
+\draw[link] (feat.east) -- ++(0.15,0) |- (q.west);
+\draw[link] (feat.east) -- ++(0.15,0) |- (loc.west);
+\draw[link] (feat.east) -- ++(0.15,0) |- (ev.west);
+\draw[link] (roivit) -- (mlp);
+\draw[link] (q) -- (o1);
+\draw[link] (loc) -- (o2);
+\draw[link] (ev) -- (o3);
+\draw[link] (mlp) -- (o4);
+
+\node[frozen, minimum height=0.28cm, inner sep=1.5pt, anchor=west] (l1) at (0.0,-1.75) {frozen};
+\node[trained, minimum height=0.28cm, inner sep=1.5pt, anchor=west] (l2) at ([xshift=4pt]l1.east) {trained};
+\node[roi, minimum height=0.28cm, inner sep=1.5pt, anchor=west] at ([xshift=4pt]l2.east) {fine-tuned ROI branch};
+
+% ---------------- (b) dilated TCN ----------------
+\begin{scope}[xshift=11.75cm, yshift=-1.25cm]
+\node[panel] at (-0.35,3.8) {(b)};
+\def\dx{0.205}
+\foreach \y/\name in {0/input, 1/{$d{=}1$}, 2/{$d{=}2$}, 3/{$d{=}4$}} {
+  \node[note, anchor=east] at (-0.15,\y) {\name};
+  \foreach \i in {-8,...,8} { \fill[black!22] (\i*\dx+1.64,\y) circle (1.6pt); }
+}
+% Receptive field of the centre output: layer l node at x connects to x - d, x, x + d below.
+\foreach \x in {-4,0,4} {
+  \draw[paperblue, line width=0.5pt] (1.64,3) -- (\x*\dx+1.64,2);
+  \foreach \a in {-2,0,2} {
+    \draw[paperblue, line width=0.5pt] (\x*\dx+1.64,2) -- (\x*\dx+\a*\dx+1.64,1);
+    \foreach \b in {-1,0,1} {
+      \draw[paperblue!70, line width=0.4pt] (\x*\dx+\a*\dx+1.64,1) -- (\x*\dx+\a*\dx+\b*\dx+1.64,0);
+      \fill[paperblue] (\x*\dx+\a*\dx+\b*\dx+1.64,0) circle (1.6pt);
+    }
+    \fill[paperblue] (\x*\dx+\a*\dx+1.64,1) circle (1.6pt);
+  }
+  \fill[paperblue] (\x*\dx+1.64,2) circle (1.6pt);
+}
+\fill[paperorange] (1.64,3) circle (2.2pt);
+\draw[black!55, |-|] (-7*\dx+1.64,-0.4) -- node[below, note] {15 frames after 3 layers; 255 after 7} (7*\dx+1.64,-0.4);
+\node[note, anchor=south] at (1.64,3.15) {one output frame};
+\end{scope}
+\end{tikzpicture}

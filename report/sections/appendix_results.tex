@@ -1,6 +1,13 @@
 \begin{table}[h]
-\caption{Per-label scores on the 51 validation videos. F1 uses the threshold fitted on these videos.}
+\caption{Per-label scores, mean over the five CV folds. F1 uses the threshold fitted on the evaluated videos.}
 \label{tab:perlabel}
 \centering\footnotesize
 \input{tables/per_label}
 \end{table}
+
+\begin{figure*}[h]
+\centering
+\includegraphics[width=\textwidth]{figures/roc_validation.pdf}
+\caption{ROC curves per label on the 51 videos of the validation split. The dashed line is a random classifier. Defects are rare, so the curves are dominated by the many negative frames: a model can reach a high AUC and still raise many false alarms among the few positives, which AP shows.}
+\label{fig:roc}
+\end{figure*}

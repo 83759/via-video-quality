@@ -1,12 +1,12 @@
-\begin{tabular}{@{}l|ccc|ccc|cc@{}}
+\begin{tabular}{@{}l|ccc|cc|c@{}}
 \toprule
- & \multicolumn{3}{c|}{Validation split (51 videos), 95\% CI} & \multicolumn{3}{c|}{5-fold CV, mean$\pm$SD} & \multicolumn{2}{c}{$t_0$ MAE (frames)} \\
-Model & AUC & AP & F1 & AUC & AP & F1 & Val. & CV \\
+ & \multicolumn{3}{c|}{5-fold CV: macro score, mean [95\% CI]} & \multicolumn{2}{c|}{CV: $t_0$ error (frames)} & Validation split \\
+Model & AUC & AP & F1 & MAE & max & AP [95\% CI] \\
 \midrule
-Simple CNN & 0.82 {\scriptsize[0.74, 0.88]} & 0.45 {\scriptsize[0.32, 0.56]} & 0.51 {\scriptsize[0.36, 0.58]} & 0.74$\pm$0.05 & 0.33$\pm$0.07 & 0.41$\pm$0.06 & -- & -- \\
-Branched CNN & 0.85 {\scriptsize[0.79, 0.90]} & 0.54 {\scriptsize[0.38, 0.65]} & 0.57 {\scriptsize[0.39, 0.67]} & 0.75$\pm$0.06 & 0.36$\pm$0.06 & 0.44$\pm$0.04 & -- & -- \\
-ResNet-18 + TCN & 0.86 {\scriptsize[0.78, 0.92]} & 0.49 {\scriptsize[0.34, 0.63]} & 0.48 {\scriptsize[0.33, 0.59]} & 0.79$\pm$0.06 & 0.41$\pm$0.09 & 0.46$\pm$0.07 & 1.50 & 0.82$\pm$0.45 \\
-DINOv2 + TCN & 0.86 {\scriptsize[0.79, 0.91]} & 0.54 {\scriptsize[0.42, 0.64]} & 0.57 {\scriptsize[0.43, 0.65]} & 0.78$\pm$0.06 & 0.44$\pm$0.10 & 0.47$\pm$0.10 & 0.86 & 0.85$\pm$0.60 \\
-\textbf{Final model} & 0.86 {\scriptsize[0.80, 0.91]} & 0.61 {\scriptsize[0.49, 0.71]} & 0.62 {\scriptsize[0.49, 0.69]} & 0.80$\pm$0.06 & 0.49$\pm$0.10 & 0.51$\pm$0.09 & 0.43 & 0.81$\pm$0.51 \\
+Simple CNN & 0.73 {\scriptsize[0.63, 0.82]} & 0.30 {\scriptsize[0.21, 0.39]} & 0.39 {\scriptsize[0.31, 0.47]} & -- & -- & 0.39 {\scriptsize[0.28, 0.53]} \\
+Branched CNN & 0.76 {\scriptsize[0.70, 0.82]} & 0.36 {\scriptsize[0.27, 0.46]} & 0.46 {\scriptsize[0.36, 0.56]} & -- & -- & 0.53 {\scriptsize[0.38, 0.64]} \\
+ResNet-18 + TCN & 0.82 {\scriptsize[0.76, 0.88]} & 0.45 {\scriptsize[0.35, 0.56]} & 0.48 {\scriptsize[0.39, 0.58]} & 0.94 & 13 & 0.51 {\scriptsize[0.36, 0.66]} \\
+DINOv2 + TCN & 0.82 {\scriptsize[0.80, 0.85]} & 0.47 {\scriptsize[0.41, 0.53]} & 0.50 {\scriptsize[0.43, 0.57]} & 1.09 & 14 & 0.54 {\scriptsize[0.42, 0.64]} \\
+\textbf{Final model} & 0.84 {\scriptsize[0.82, 0.86]} & 0.52 {\scriptsize[0.46, 0.59]} & 0.54 {\scriptsize[0.47, 0.60]} & 0.78 & 10 & 0.61 {\scriptsize[0.48, 0.71]} \\
 \bottomrule
 \end{tabular}

@@ -1,7 +1,7 @@
 Smartphone videos of visual inspection with acetic acid (VIA) can support remote cervical cancer screening, but many frames are unusable.
 We predict five frame defects (blur, absent cervix, reflections, blood, occlusion) and the frame where acetic acid is applied, on 300 tripod-mounted videos of 120 frames.
-Our final model uses frozen DINOv2 features, temporal convolutional networks and a fine-tuned branch for the cervix region.
-We compare it with simpler models on the same 51 validation videos and in five-fold cross-validation, with video-level confidence intervals and paired tests.
-The final model reaches a macro average precision of 0.61 on validation and $0.49\pm0.10$ in cross-validation.
-The ROI branch is the only change with a significant gain in both evaluations.
-Other differences are smaller than the variation between splits, because defects are concentrated in few videos.
+Our Task-Decoupled DINOv2-TCN gives each task its own branch: temporal convolutional networks over frozen DINOv2 features for the defects and the acid timing, and a fine-tuned DINOv2 on the whole frame for cervix absence.
+In five-fold cross-validation over whole videos, it reaches a macro average precision (AP) of 0.52 [0.46, 0.59], against 0.30 for a CNN trained on single frames ($p=0.004$), and locates the acid application within 0.78 frames on average.
+The separate branches add 0.05 AP over a single temporal network ($p=0.02$).
+On 45 held-out test videos, macro AP is 0.56.
+Defects are concentrated in few videos, and some errors reflect subjective annotations.

@@ -1,12 +1,13 @@
-The code is in Python with PyTorch~\cite{paszke2019}, timm~\cite{wightman2019} and scikit-learn~\cite{pedregosa2011}; \texttt{requirements.txt} lists the libraries.
+The code is at \url{https://github.com/83759/via-video-quality}, in Python with PyTorch~\cite{paszke2019}, timm~\cite{wightman2019} and scikit-learn~\cite{pedregosa2011}; \texttt{requirements.txt} lists the libraries.
 The clinical videos cannot be shared; access is managed by the hosting lab.
 The dataset path is set in \texttt{config.json}.
 All models were trained on one NVIDIA V100 GPU of the EPFL Izar cluster.
 
 \begin{itemize}
-\item Final model: \texttt{python src/main.py --experiment dinov2\_final}. Each run saves its settings, the split, the checkpoints, the thresholds and the validation predictions under \texttt{results/experiments/}.
-\item Cross-validation of the final model: \texttt{--experiment dinov2\_final\_cv}.
-\item Baselines on the validation split and the CV folds: \texttt{--experiment model\_comparison}.
-\item Tables, statistics and figures of this report: \texttt{report\_final/scripts/compare\_models.py} and \texttt{build\_assets.py}, which read only the saved predictions.
+\item Final model on the validation split: \texttt{python src/main.py --experiment dinov2\_final}. Each run saves its settings, the split, the checkpoints, the thresholds and the validation predictions under \texttt{results/experiments/}. \texttt{--experiment dinov2\_final\_evaluate --checkpoint RUN/best\_roi.pt --final-test} scores it on the test videos.
+\item Candidate settings of every branch on one split: \texttt{--experiment dinov2\_final\_cv --split S}, with \texttt{S} one of \texttt{holdout} and \texttt{fold1} to \texttt{fold5}.
+\item Baselines on the same splits: \texttt{--experiment model\_comparison --split S}.
+\item Trained models: \texttt{scripts/download\_models.sh} downloads the released ONNX models; \texttt{src/predict\_video.py} runs them on a video.
+\item Report tables, statistics and figures: \texttt{report/scripts/build\_manifest.py} chooses each branch's setting by its mean over the folds; \texttt{compare\_models.py} and \texttt{build\_assets.py} then read only the saved predictions.
 \end{itemize}
-The split is fixed by the code (seed 42); \texttt{splits.csv} in each run lists the videos of each part.
+The splits and folds are fixed by the code (seed 42); \texttt{splits.csv} in each run lists the videos of each part.
