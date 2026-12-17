@@ -15,7 +15,7 @@ acetic acid is applied (t0) is visible, and at which frame.
 | Report (4 pages + appendix) | [`report/main.pdf`](report/main.pdf) |
 | Pitch slides (3rd place in the course pitch) | [`slides/pitch.pdf`](slides/pitch.pdf) |
 | Final model code | [`src/experiments/dinov2_final/`](src/experiments/dinov2_final/) |
-| Trained final model (ONNX) | GitHub release [`via-video-quality-v1`](https://github.com/83759/via-video-quality/releases/tag/via-video-quality-v1) |
+| Trained final model (ONNX) | GitHub release [`via-video-quality-v2`](https://github.com/83759/via-video-quality/releases/tag/via-video-quality-v2) |
 | Run the trained model on a video | [`src/predict_video.py`](src/predict_video.py), see [below](#run-the-trained-model-on-a-video) |
 | Phone app | [`webapp/`](webapp/) |
 
@@ -28,13 +28,14 @@ acetic acid is applied (t0) is visible, and at which frame.
 5. [Reproducing the results](#reproducing-the-results)
 6. [Running on the SCITAS clusters](#running-on-the-scitas-clusters)
 7. [Phone app](#phone-app)
-8. [Tests](#tests)
+8. [Optional: mise shortcuts](#optional-mise-shortcuts)
+9. [Tests](#tests)
 
 ## Run the trained model on a video
 
 This needs no GPU, no PyTorch and no dataset access.
 
-1. Download the trained model (about 88 MB) into `models/via-video-quality-v1/`:
+1. Download the trained model (about 88 MB) into `models/via-video-quality-v2/`:
 
    ```sh
    scripts/download_models.sh
@@ -42,8 +43,8 @@ This needs no GPU, no PyTorch and no dataset access.
 
    This uses the [GitHub CLI](https://cli.github.com) (run `gh auth login`
    first). Without it, download the five `.onnx` files and `settings.json` from
-   the [release page](https://github.com/83759/via-video-quality/releases/tag/via-video-quality-v1)
-   into `models/via-video-quality-v1/`.
+   the [release page](https://github.com/83759/via-video-quality/releases/tag/via-video-quality-v2)
+   into `models/via-video-quality-v2/`.
 
 2. Install the four packages the script needs:
 
@@ -89,9 +90,10 @@ its own branch:
 | Presence TCN and the combined pipeline | `src/methods/dinov2_final/`, `src/methods/per_label/` |
 | Export to ONNX for the app and `predict_video.py` | `webapp/export_models.py` |
 
-The released model is the one evaluated on the test set in the report.
-`scripts/download_models.sh --run` also downloads its PyTorch checkpoints and
-split into `results/`.
+The released model uses the settings chosen by cross-validation (`CV_SELECTED`
+in `experiment.py`, trained with `--cv-selected`) and is the one evaluated once
+on the test set in the report. `scripts/download_models.sh --run` also downloads
+its PyTorch checkpoints and split into `results/`.
 
 ## Repository structure
 
@@ -118,7 +120,6 @@ webapp/                    phone app running the exported model in the browser
 scripts/                   cluster submission (submit.sh) and model download
 slurm/                     batch files for the Jed (CPU) and Izar (GPU) clusters
 tests/                     unit tests on synthetic data
-docs/experiments/          notes on an early CNN run
 ```
 
 Every experiment in `src/experiments/<name>/` runs with
@@ -138,7 +139,8 @@ settings, split, checkpoints, thresholds and predictions to
 | Explored, not in the report | `video_tcn_tune`, `dinov2_tcn_tune`, `dinov2_t0_tune`, `dinov2_tcn_roi`, `dinov2_best_per_label`, `dinov3_resnet`, `laplacian` | `dinov2_cervix`, `dinov3_resnet`, `laplacian` |
 | Infrastructure check | `dummy` | `dummy` |
 
-`S` is `holdout` (the validation split) or `fold1` to `fold5`.
+`S` is `fold1` to `fold5`, or `holdout`: the validation split of the shipped
+model, whose runs give the test thresholds of the baselines.
 
 ## Installation and data
 
@@ -186,30 +188,36 @@ videos. Frozen DINOv2 and ResNet-18 features are computed once and cached under
 The report's numbers come from these runs, each under one hour on one V100 GPU:
 
 ```sh
-# Final model on the validation split, then once on the test set
-python src/main.py --experiment dinov2_final --config config.json
-python src/main.py --experiment dinov2_final_evaluate --config config.json \
-  --checkpoint results/experiments/dinov2_final/RUN/best_roi.pt --final-test
-
-# Cross-validation: every candidate setting of the final model, and the four
-# baselines, on each split (S = holdout, fold1, ..., fold5)
+# 1. Cross-validation: every candidate setting of the final model, and the four
+#    baselines, on each split (S = holdout, fold1, ..., fold5)
 python src/main.py --experiment dinov2_final_cv --config config.json --split S
 python src/main.py --experiment model_comparison --config config.json --split S
+
+# 2. The shipped model: the settings chosen by cross-validation (CV_SELECTED in
+#    src/experiments/dinov2_final/experiment.py), trained on the validation
+#    split, which sets its early stopping and thresholds; then once on the test set
+python src/main.py --experiment dinov2_final --config config.json --cv-selected
+python src/main.py --experiment dinov2_final_evaluate --config config.json \
+  --checkpoint results/experiments/dinov2_final/RUN/best_roi.pt --final-test
 ```
 
-Then build the report from the saved predictions:
+Then build the report from the saved predictions (needs `scipy` and a LaTeX
+installation with `latexmk`):
 
 ```sh
 python report/scripts/build_manifest.py results FINAL_RUN TEST_RUN report/scripts/manifest.json
-mise run report-score   # scores every run (bootstrap, several minutes)
-mise run report         # rebuilds tables and figures, compiles report/main.pdf
+cd report
+python scripts/compare_models.py scripts/manifest.json data          # scores every run (several minutes)
+python scripts/build_assets.py scripts/manifest.json data/comparison.json
+latexmk -pdf main.tex
 ```
 
 `build_manifest.py` picks each branch's setting by its mean over the five folds
 (written to `cv_selection.json`) and lists the runs. `compare_models.py`
-computes the metrics, confidence intervals and tests, and `build_assets.py`
-writes the tables and figures. Without [mise](https://mise.jdx.dev), run those
-two scripts with the commands in `mise.toml`.
+computes the metrics, confidence intervals and tests into
+`data/comparison.json`, and `build_assets.py` writes the tables and figures.
+With mise, `mise run report-score` and `mise run report` do the last three
+steps (see [below](#optional-mise-shortcuts)).
 
 ## Running on the SCITAS clusters
 
@@ -222,7 +230,7 @@ path in a config file (both ignored by Git):
 cp .env.example .env.izar             # SSH_HOST=izar.hpc.epfl.ch, SSH_USER, SSH_KEY
 cp config.example.json config.izar.json
 ./scripts/submit.sh src/main.py --batch slurm/izar.sbatch --env .env.izar \
-  --config config.izar.json -- --experiment dinov2_final
+  --config config.izar.json -- --experiment dinov2_final --cv-selected
 ./scripts/submit.sh --resume JOB_ID --env .env.izar   # reconnect and download
 ./scripts/submit.sh --cancel JOB_ID --env .env.izar
 ```
@@ -231,9 +239,7 @@ cp config.example.json config.izar.json
 Jed. Arguments after `--` go to `src/main.py`. Each run registers itself in
 `results/jobs/<job-id>.json`, so only that job's run folders are downloaded,
 even after a failure. `./scripts/submit.sh --help` lists all options
-(`--remote-dir`, `--log-dir`, `--python`, `--results-dir`). With mise,
-`mise run submit`, `mise run resume JOB_ID` and `mise run cancel JOB_ID` are
-shortcuts using `.env` and `config.json`.
+(`--remote-dir`, `--log-dir`, `--python`, `--results-dir`).
 
 ## Phone app
 
@@ -245,9 +251,43 @@ scripts/download_models.sh --app   # copy the released models into webapp/models
 mise run app                       # serve it locally with a temporary HTTPS address
 ```
 
+Phone browsers only open the camera over HTTPS. Without mise, serve `webapp/`
+with any static server (for example `python -m http.server 8000 -d webapp`) and
+expose it over HTTPS, for example with
+`cloudflared tunnel --url http://localhost:8000`.
+
 To export a run you trained yourself, run
 `python webapp/export_models.py --run results/experiments/dinov2_final/RUN`.
 It checks the ONNX outputs against PyTorch.
+
+## Optional: mise shortcuts
+
+Everything above runs with plain Python and shell scripts. If you use
+[mise](https://mise.jdx.dev), `mise.toml` defines shortcuts for the common
+commands and installs the tools they need (uv, TinyTeX, miniserve,
+cloudflared) on first use, without touching your system:
+
+```sh
+curl https://mise.run | sh     # or: brew install mise
+mise trust                     # allow this repository's mise.toml
+mise tasks                     # list the tasks
+```
+
+| Task | Does |
+| --- | --- |
+| `mise run download-models [--app] [--run] [TAG]` | `scripts/download_models.sh` with the same arguments |
+| `mise run app` | serves `webapp/` with a temporary public HTTPS address for the phone |
+| `mise run report` | rebuilds the report's tables and figures and compiles `report/main.pdf` (seconds) |
+| `mise run report-score` | rescores the runs listed in `report/scripts/manifest.json` (several minutes), then runs `report` |
+| `mise run submit --experiment NAME` | submits `src/main.py` to the cluster in `.env` with `slurm/jed.sbatch` and `config.json`, then downloads the results |
+| `mise run resume JOB_ID` | reconnects to a job and downloads its logs and results |
+| `mise run cancel JOB_ID` | cancels a job |
+
+The report tasks run the scripts with uv in a throwaway Python 3.12
+environment, so they need no virtual environment. For GPU jobs, use
+`scripts/submit.sh` with `slurm/izar.sbatch` as shown above. Personal tasks, such as an
+Izar version of `submit` with your own `.env.izar`, can go in `mise.local.toml`,
+which Git ignores.
 
 ## Tests
 

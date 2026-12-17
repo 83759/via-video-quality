@@ -27,19 +27,19 @@ CSV alone.
 ## Get the models
 
 The models are not committed. Download the released ones (release
-`via-video-quality-v1` of this repository, exported from the run in
+`via-video-quality-v2` of this repository, exported from the run in
 `settings.json`) with the [GitHub CLI](https://cli.github.com), from the
 repository root:
 
 ```bash
-scripts/download_models.sh                        # into models/via-video-quality-v1/
+scripts/download_models.sh                        # into models/via-video-quality-v2/
 scripts/download_models.sh --app                  # also copy into webapp/models/
 scripts/download_models.sh --run                  # also the PyTorch run, into results/
-scripts/download_models.sh via-video-quality-v2   # another release, into models/via-video-quality-v2/
+scripts/download_models.sh via-video-quality-v1   # another release, into models/via-video-quality-v1/
 ```
 
 Without `--app`, `webapp/models/` is left alone; `src/predict_video.py` reads
-`models/via-video-quality-v1/`. With [mise](https://mise.jdx.dev),
+`models/via-video-quality-v2/`. With [mise](https://mise.jdx.dev),
 `mise download-models` runs the same script and takes the same arguments.
 
 To publish newly exported models, create a release with the `.onnx` files and
@@ -113,7 +113,7 @@ in the recording.
 ## Run the models on a computer
 
 `src/predict_video.py` runs a release's ONNX models (by default
-`models/via-video-quality-v1/`, from `scripts/download_models.sh`) without the
+`models/via-video-quality-v2/`, from `scripts/download_models.sh`) without the
 app or PyTorch, on a video file (one frame per second, like the app's
 photos), a folder of frames, or a ZIP saved by the app. It prints t0 and the
 flagged frames and can write the app's `results.csv` columns:
@@ -121,5 +121,5 @@ flagged frames and can write the app's `results.csv` columns:
 ```bash
 pip install onnxruntime numpy Pillow opencv-python-headless
 python src/predict_video.py exam.mp4 --output results.csv
-python src/predict_video.py exam.mp4 --models models/via-video-quality-v2
+python src/predict_video.py exam.mp4 --models models/via-video-quality-v1
 ```
