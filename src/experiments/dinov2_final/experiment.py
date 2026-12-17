@@ -121,7 +121,7 @@ T0_CANDIDATES = (
 
 # The candidate of each branch with the best mean over the five
 # cross-validation folds (dinov2_final_cv; report/scripts/cv_selection.json).
-# run(cv_selected=True) trains only these.
+# run() trains only these; dinov2_final_cv compares all the candidates above.
 CV_SELECTED = {
     "quality_tcn": QUALITY_CANDIDATES[3],
     "roi_branch": ROI_CANDIDATES[0],
@@ -201,12 +201,8 @@ def run(
     checkpoint_path: Optional[Path] = None,
     *,
     final_test: bool = False,
-    cv_selected: bool = False,
 ):
     torch.manual_seed(SEED)
-
-    def only(branch: str):
-        return (CV_SELECTED[branch],) if cv_selected else None
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     num_workers = configure_workers(device, max_workers=MAX_DATA_WORKERS)
@@ -217,12 +213,8 @@ def run(
         {
             **evaluation_settings(final_test),
             "resumed_from": checkpoint_path,
-            "cv_selected": cv_selected,
             "roi_augmentations": ROI_AUGMENTATION_SPECS,
-            "quality_candidates": [asdict(c) for c in QUALITY_CANDIDATES],
-            "roi_candidates": [asdict(c) for c in ROI_CANDIDATES],
-            "t0_loc_candidates": [asdict(c) for c in T0_LOC_CANDIDATES],
-            "t0_candidates": [asdict(c) for c in T0_CANDIDATES],
+            "cv_selected": {branch: asdict(setting) for branch, setting in CV_SELECTED.items()},
         },
     )
 
@@ -309,7 +301,7 @@ def run(
             validation_set,
             device=device,
             output_dir=output_dir,
-            candidates=only("quality_tcn"),
+            candidates=(CV_SELECTED["quality_tcn"],),
         )
         quality_method.save(output_dir / "best_quality_tcn.pt")
 
@@ -320,7 +312,7 @@ def run(
             device=device,
             num_workers=num_workers,
             output_dir=output_dir,
-            candidates=only("roi_branch"),
+            candidates=(CV_SELECTED["roi_branch"],),
         )
         roi_method.save(output_dir / "best_roi.pt")
 
@@ -348,7 +340,7 @@ def run(
         validation_set,
         device=device,
         output_dir=output_dir,
-        candidates=only("t0_loc"),
+        candidates=(CV_SELECTED["t0_loc"],),
     )
     t0_loc_method.save(output_dir / "best_t0_loc.pt")
     sources["t0_loc"] = VideoPipeline(
@@ -365,7 +357,7 @@ def run(
         validation_set,
         device=device,
         output_dir=output_dir,
-        candidates=only("t0_event"),
+        candidates=(CV_SELECTED["t0_event"],),
     )
     t0_method.save(output_dir / "best_t0_event.pt")
     sources["t0_event"].method = t0_method
@@ -528,7 +520,7 @@ def _train_quality(
     *,
     device,
     output_dir: Path,
-    candidates=None,
+    candidates,
 ):
     """Tune full-frame temporal quality DINOv2-TCN over architecture and sequence aug."""
     best_method = None
@@ -541,7 +533,7 @@ def _train_quality(
     )
     trials_dir = output_dir / "trials" / "quality_tcn"
 
-    for index, candidate in enumerate(candidates or QUALITY_CANDIDATES, start=1):
+    for index, candidate in enumerate(candidates, start=1):
         torch.manual_seed(SEED)
         method = DINOv2TCNMethod(
             width=candidate.width,
@@ -606,7 +598,7 @@ def _train_roi(
     device: torch.device,
     num_workers: int,
     output_dir: Path,
-    candidates=None,
+    candidates,
 ) -> ROIMethod:
     """Tune ROI branch across augmentation presets and trainable ViT block counts.
 
@@ -642,7 +634,7 @@ def _train_roi(
     trials = []
     trials_dir = output_dir / "trials" / "roi_branch"
 
-    for candidate in candidates or ROI_CANDIDATES:
+    for candidate in candidates:
         torch.manual_seed(SEED)
         method = ROIMethod(
             trainable_blocks=candidate.trainable_blocks,
@@ -695,7 +687,7 @@ def _train_t0_loc(
     *,
     device: torch.device,
     output_dir: Path,
-    candidates=None,
+    candidates,
 ) -> DINOv2TCNMethod:
     """Train pure k=5 t0 localization branch without presence interference."""
     best_method = None
@@ -703,7 +695,7 @@ def _train_t0_loc(
     trials = []
     trials_dir = output_dir / "trials" / "t0_loc"
 
-    for index, candidate in enumerate(candidates or T0_LOC_CANDIDATES, start=1):
+    for index, candidate in enumerate(candidates, start=1):
         torch.manual_seed(SEED)
         method = DINOv2TCNMethod(
             width=candidate.width,
@@ -776,7 +768,7 @@ def _train_t0_event(
     *,
     device: torch.device,
     output_dir: Path,
-    candidates=None,
+    candidates,
 ) -> T0EventMethod:
     """Train specialized k=5 ALL-video t0 presence head."""
     train_targets = torch.cat([video["target"] for video in train_set])
@@ -793,7 +785,7 @@ def _train_t0_event(
     trials = []
     trials_dir = output_dir / "trials" / "t0_event"
 
-    for index, candidate in enumerate(candidates or T0_CANDIDATES, start=1):
+    for index, candidate in enumerate(candidates, start=1):
         torch.manual_seed(SEED)
         method = T0EventMethod(
             width=candidate.width,

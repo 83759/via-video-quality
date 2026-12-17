@@ -68,11 +68,6 @@ def main() -> None:
         "--candidate",
         help="dinov2_final_cv: score only this candidate, as BRANCH:INDEX (e.g. roi_branch:2)",
     )
-    parser.add_argument(
-        "--cv-selected",
-        action="store_true",
-        help="dinov2_final: train only the settings chosen by cross-validation",
-    )
     args = parser.parse_args()
 
     try:
@@ -117,10 +112,6 @@ def main() -> None:
             if args.experiment != "dinov2_final_cv":
                 raise ValueError("--candidate is only used by dinov2_final_cv")
             options["candidate"] = args.candidate
-        if args.cv_selected:
-            if args.experiment != "dinov2_final":
-                raise ValueError("--cv-selected is only used by dinov2_final")
-            options["cv_selected"] = True
         experiment.run(config["dataset"], **options)
     except (OSError, TypeError, ValueError) as error:
         parser.error(str(error))

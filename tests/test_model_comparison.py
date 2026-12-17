@@ -63,7 +63,7 @@ class ModelComparisonTests(test_dinov2_final.DINOv2FinalExperimentTests):
         self.assertTrue((plain / "quality_tcn/candidate_1/trials_quality.csv").is_file())
         self.assertTrue((plain / "t0_event/candidate_1/t0_predictions.csv").is_file())
 
-    def test_cv_selected_trains_only_the_chosen_settings(self):
+    def test_final_run_trains_only_the_cv_selected_settings(self):
         config = {"root": str(self.root)}
         quality = (
             experiment.QualityCandidate(8, 3, 1e-3, 0.0, 0.0, 0.0),
@@ -86,7 +86,7 @@ class ModelComparisonTests(test_dinov2_final.DINOv2FinalExperimentTests):
             MAX_DATA_WORKERS=0,
             DINOv2Encoder=fixture_encoder(384),
         ), patch("methods.dinov2_roi.method.dinov2_backbone", lambda: FakeViT()):
-            experiment.run(config, cv_selected=True)
+            experiment.run(config)
         (run_dir,) = (self.root / "results/experiments/dinov2_final").iterdir()
         trials = (run_dir / "trials_quality.csv").read_text().strip().splitlines()
         self.assertEqual(len(trials), 2)

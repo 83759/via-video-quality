@@ -81,7 +81,8 @@ its own branch:
 
 | Part | Code |
 | --- | --- |
-| Training, candidate settings, threshold selection | `src/experiments/dinov2_final/experiment.py` |
+| Training and candidate settings | `src/experiments/dinov2_final/experiment.py` |
+| Decision thresholds (median over the CV folds) and test scoring | `report/scripts/compare_models.py` |
 | Losses and the t0 shift augmentation | `src/experiments/dinov2_final/loss.py`, `augmentation.py` |
 | Test-set evaluation of a trained run | `src/experiments/dinov2_final/evaluate.py` |
 | Cross-validation of its candidate settings | `src/experiments/dinov2_final/cv.py` |
@@ -90,10 +91,10 @@ its own branch:
 | Presence TCN and the combined pipeline | `src/methods/dinov2_final/`, `src/methods/per_label/` |
 | Export to ONNX for the app and `predict_video.py` | `webapp/export_models.py` |
 
-The released model uses the settings chosen by cross-validation (`CV_SELECTED`
-in `experiment.py`, trained with `--cv-selected`) and is the one evaluated once
-on the test set in the report. `scripts/download_models.sh --run` also downloads
-its PyTorch checkpoints and split into `results/`.
+The released model uses the settings and decision thresholds chosen by
+cross-validation, and is the one evaluated once on the test set in the report.
+`scripts/download_models.sh --run` also downloads its PyTorch checkpoints into
+`results/`.
 
 ## Repository structure
 
@@ -193,23 +194,28 @@ The report's numbers come from these runs, each under one hour on one V100 GPU:
 python src/main.py --experiment dinov2_final_cv --config config.json --split S
 python src/main.py --experiment model_comparison --config config.json --split S
 
-# 2. The shipped model: the settings chosen by cross-validation (CV_SELECTED in
-#    src/experiments/dinov2_final/experiment.py), trained on the validation
-#    split, which sets its early stopping; then once on the test set
-python src/main.py --experiment dinov2_final --config config.json --cv-selected
+# 2. The shipped model, with the settings chosen by cross-validation; then once
+#    on the test set
+python src/main.py --experiment dinov2_final --config config.json
 python src/main.py --experiment dinov2_final_evaluate --config config.json \
   --checkpoint results/experiments/dinov2_final/RUN/best_roi.pt --final-test
 ```
 
-Then build the report from the saved predictions (needs `scipy` and a LaTeX
+Then score the runs, which also fixes the final model's thresholds and applies
+them to the test set, and build the report (needs `scipy` and a LaTeX
 installation with `latexmk`):
 
 ```sh
+# 3. Scores, CV thresholds and test results, then the report
 python report/scripts/build_manifest.py results FINAL_RUN TEST_RUN report/scripts/manifest.json
 cd report
-python scripts/compare_models.py scripts/manifest.json data          # scores every run (several minutes)
+python scripts/compare_models.py scripts/manifest.json data          # several minutes
 python scripts/build_assets.py scripts/manifest.json data/comparison.json
 latexmk -pdf main.tex
+cd ..
+
+# 4. Export the shipped model with those thresholds for the app and predict_video.py
+python webapp/export_models.py --run FINAL_RUN --thresholds report/data/cv_thresholds.json
 ```
 
 `build_manifest.py` picks each branch's setting by its mean over the five folds
@@ -219,8 +225,9 @@ computes the metrics, confidence intervals and tests into
 The final model's decision thresholds are the median over the five folds of
 the F1-maximizing threshold on each fold's validation videos; `compare_models.py`
 applies them to the test set and writes them to `data/cv_thresholds.json`.
-With mise, `mise run report-score` and `mise run report` do the last three
-steps (see [below](#optional-mise-shortcuts)).
+With mise, `mise run report-score` and `mise run report` do the scoring and
+the report build (see [below](#optional-mise-shortcuts)). `FINAL_RUN` is the
+`dinov2_final` run directory and `TEST_RUN` the `dinov2_final_evaluate` one.
 
 ## Running on the SCITAS clusters
 
@@ -233,7 +240,7 @@ path in a config file (both ignored by Git):
 cp .env.example .env.izar             # SSH_HOST=izar.hpc.epfl.ch, SSH_USER, SSH_KEY
 cp config.example.json config.izar.json
 ./scripts/submit.sh src/main.py --batch slurm/izar.sbatch --env .env.izar \
-  --config config.izar.json -- --experiment dinov2_final --cv-selected
+  --config config.izar.json -- --experiment dinov2_final
 ./scripts/submit.sh --resume JOB_ID --env .env.izar   # reconnect and download
 ./scripts/submit.sh --cancel JOB_ID --env .env.izar
 ```
@@ -259,10 +266,10 @@ with any static server (for example `python -m http.server 8000 -d webapp`) and
 expose it over HTTPS, for example with
 `cloudflared tunnel --url http://localhost:8000`.
 
-To export a run you trained yourself, run
-`python webapp/export_models.py --run results/experiments/dinov2_final/RUN --thresholds report/data/cv_thresholds.json`.
-It checks the ONNX outputs against PyTorch. Without `--thresholds` it keeps the
-run's own validation-tuned thresholds.
+To export a run you trained yourself, run step 4 of
+[Reproducing the results](#reproducing-the-results). The export checks the ONNX
+outputs against PyTorch. Without `--thresholds` it keeps the run's own
+validation-tuned thresholds.
 
 ## Optional: mise shortcuts
 

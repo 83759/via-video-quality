@@ -129,8 +129,8 @@ and cache settings on the method pipeline, not on `testing.test`.
   visible from two t0 temporal CNNs. It does not use the cervix segmentation;
   runs fitted with it cannot be restored or exported. These fixed sources are
   `FINAL_LABEL_SOURCES`; other candidates are scored on validation only as
-  diagnostics. `--cv-selected` trains only the settings chosen by
-  `dinov2_final_cv` (`CV_SELECTED`); the released model uses it.
+  diagnostics. It trains only the settings chosen by `dinov2_final_cv`
+  (`CV_SELECTED`); `dinov2_final_cv` compares all the candidates.
   `dinov2_final_evaluate --checkpoint RUN/best_roi.pt --final-test` restores
   the run without retraining.
 - All experiments use `src/testing/pipeline.py`. Optional event reports in

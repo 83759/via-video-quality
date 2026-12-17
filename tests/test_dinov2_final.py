@@ -253,13 +253,12 @@ class DINOv2FinalExperimentTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()), patch.multiple(
             experiment,
             DINOv2Encoder=fixture_encoder(384),
-            QUALITY_CANDIDATES=(experiment.QualityCandidate(8, 3, 1e-3, 0.0, 0.02, 0.05),),
-            ROI_CANDIDATES=(
-                experiment.ROICandidate("standard", 0),
-                experiment.ROICandidate("rich", 2),
-            ),
-            T0_LOC_CANDIDATES=(experiment.T0LocCandidate(8, 5, 2, 1e-3, 0.0, 0.25, 1.0, 0.5),),
-            T0_CANDIDATES=(experiment.T0Candidate(8, 5, 2, 1e-3, 0.0, 0.25, 1.0, 0.5, 0.5, 2),),
+            CV_SELECTED={
+                "quality_tcn": experiment.QualityCandidate(8, 3, 1e-3, 0.0, 0.02, 0.05),
+                "roi_branch": experiment.ROICandidate("rich", 2),
+                "t0_loc": experiment.T0LocCandidate(8, 5, 2, 1e-3, 0.0, 0.25, 1.0, 0.5),
+                "t0_event": experiment.T0Candidate(8, 5, 2, 1e-3, 0.0, 0.25, 1.0, 0.5, 0.5, 2),
+            },
             DILATIONS=(1, 2),
             MAX_TEMPORAL_EPOCHS=1,
             MAX_ROI_EPOCHS=1,
