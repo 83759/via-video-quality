@@ -3,7 +3,7 @@ The web app (\texttt{webapp/} in the repository) runs the Task-Decoupled DINOv2-
 It takes one photo per second with the rear camera, 120 photos in total, then runs the model in the browser with ONNX Runtime Web~\cite{onnxruntime} and shows the five defect flags of each photo and, for the video, whether $t_0$ is visible and its frame.
 Nothing is uploaded: the photos and results stay on the phone and can be saved as a ZIP or CSV file.
 The image models use the phone GPU through WebGPU when the browser supports it, and the CPU otherwise.
-\tbd{TODO: inference time on phones (download, per photo, and for the whole video), to be measured.}
+Running the model on a 120-photo video takes about 45\,s on a MacBook Air (M1) and 158\,s on an iPhone 11.
 
 \textbf{Model weights.}
 The five networks are exported to ONNX with 16-bit weights and 32-bit computation; the export stops if any output differs from PyTorch by more than 0.01 on a test video.
