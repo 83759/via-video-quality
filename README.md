@@ -63,8 +63,9 @@ This needs no GPU, no PyTorch and no dataset access.
 It prints the predicted t0 and the frames flagged for each defect. `--output`
 writes one row per frame with each label's score and 0/1 decision (thresholds
 chosen by cross-validation) and the t0 probabilities. It runs the same ONNX models as
-the phone app and gives the same predictions. Options: `--models DIR` for
-another model folder, `--max-frames N` (default 120; 0 for all frames).
+the phone app. Use `--models DIR` for another model folder or `--max-frames 0`
+to process all frames (default 120). Run `python src/predict_video.py --help`
+for all options.
 
 ## The final model
 
@@ -87,7 +88,7 @@ convolutions: each layer looks twice as far as the previous one.*
 
 | Part | Code |
 | --- | --- |
-| Training and candidate settings | `src/experiments/dinov2_final/experiment.py` |
+| Training and candidate settings | `src/experiments/dinov2_final/experiment.py`, `training.py`, `settings.py` |
 | Decision thresholds (median over the CV folds) and test scoring | `report/scripts/compare_models.py` |
 | Losses and the t0 shift augmentation | `src/experiments/dinov2_final/loss.py`, `augmentation.py` |
 | Test-set evaluation of a trained run | `src/experiments/dinov2_final/evaluate.py` |
@@ -129,10 +130,10 @@ slurm/                     batch files for the Jed (CPU) and Izar (GPU) clusters
 tests/                     unit tests on synthetic data
 ```
 
-Every experiment in `src/experiments/<name>/` runs with
-`python src/main.py --experiment <name> --config config.json` and writes its
-settings, split, checkpoints, thresholds and predictions to
-`results/experiments/<name>/<timestamp>/`.
+From the repository root, run `python src/main.py --help` to list experiments
+and options. To check your dataset setup without training, run
+`python src/main.py --experiment dummy --config config.json`.
+Each run writes its outputs to `results/experiments/<name>/<timestamp>/`.
 
 | Role in the report | Experiment (`src/experiments/`) | Model code (`src/methods/`) |
 | --- | --- | --- |
@@ -160,8 +161,8 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Exporting the app models also needs `onnx` and `onnxruntime`, and the report
-scripts also need `scipy`. Pretrained DINOv2 and ResNet-18 weights are
+This also installs ONNX and ONNX Runtime for export and inference, OpenCV
+for video files and SciPy for the report. Pretrained DINOv2 and ResNet-18 weights are
 downloaded automatically by timm and torchvision on first use.
 
 **Data.** The clinical videos are not public; access is managed by the hosting
@@ -195,10 +196,11 @@ videos. Frozen DINOv2 and ResNet-18 features are computed once and cached under
 The report's numbers come from these runs, each under one hour on one V100 GPU:
 
 ```sh
-# 1. Cross-validation: every candidate setting of the final model, and the four
-#    baselines, on each split (S = holdout, fold1, ..., fold5)
-python src/main.py --experiment dinov2_final_cv --config config.json --split S
-python src/main.py --experiment model_comparison --config config.json --split S
+# 1. Run all final model candidates and the four baselines on the same splits.
+for split in holdout fold1 fold2 fold3 fold4 fold5; do
+  python src/main.py --experiment dinov2_final_cv --config config.json --split "$split"
+  python src/main.py --experiment model_comparison --config config.json --split "$split"
+done
 
 # 2. The shipped model, with the settings chosen by cross-validation; then once
 #    on the test set
