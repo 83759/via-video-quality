@@ -501,7 +501,15 @@ def _audit_development_t0(dataset) -> dict:
     return counts
 
 
-def _train_quality(features, train_set, validation_set, *, device, output_dir: Path):
+def _train_quality(
+    features,
+    train_set,
+    validation_set,
+    *,
+    device,
+    output_dir: Path,
+    candidates=None,
+):
     """Tune full-frame temporal quality DINOv2-TCN over architecture and sequence aug."""
     best_method = None
     best_loss = float("inf")
@@ -513,7 +521,7 @@ def _train_quality(features, train_set, validation_set, *, device, output_dir: P
     )
     trials_dir = output_dir / "trials" / "quality_tcn"
 
-    for index, candidate in enumerate(QUALITY_CANDIDATES, start=1):
+    for index, candidate in enumerate(candidates or QUALITY_CANDIDATES, start=1):
         torch.manual_seed(SEED)
         method = DINOv2TCNMethod(
             width=candidate.width,
@@ -578,6 +586,7 @@ def _train_roi(
     device: torch.device,
     num_workers: int,
     output_dir: Path,
+    candidates=None,
 ) -> ROIMethod:
     """Tune ROI branch across augmentation presets and trainable ViT block counts.
 
@@ -613,7 +622,7 @@ def _train_roi(
     trials = []
     trials_dir = output_dir / "trials" / "roi_branch"
 
-    for candidate in ROI_CANDIDATES:
+    for candidate in candidates or ROI_CANDIDATES:
         torch.manual_seed(SEED)
         method = ROIMethod(
             trainable_blocks=candidate.trainable_blocks,
@@ -666,6 +675,7 @@ def _train_t0_loc(
     *,
     device: torch.device,
     output_dir: Path,
+    candidates=None,
 ) -> DINOv2TCNMethod:
     """Train pure k=5 t0 localization branch without presence interference."""
     best_method = None
@@ -673,7 +683,7 @@ def _train_t0_loc(
     trials = []
     trials_dir = output_dir / "trials" / "t0_loc"
 
-    for index, candidate in enumerate(T0_LOC_CANDIDATES, start=1):
+    for index, candidate in enumerate(candidates or T0_LOC_CANDIDATES, start=1):
         torch.manual_seed(SEED)
         method = DINOv2TCNMethod(
             width=candidate.width,
@@ -746,6 +756,7 @@ def _train_t0_event(
     *,
     device: torch.device,
     output_dir: Path,
+    candidates=None,
 ) -> T0EventMethod:
     """Train specialized k=5 ALL-video t0 presence head."""
     train_targets = torch.cat([video["target"] for video in train_set])
@@ -762,7 +773,7 @@ def _train_t0_event(
     trials = []
     trials_dir = output_dir / "trials" / "t0_event"
 
-    for index, candidate in enumerate(T0_CANDIDATES, start=1):
+    for index, candidate in enumerate(candidates or T0_CANDIDATES, start=1):
         torch.manual_seed(SEED)
         method = T0EventMethod(
             width=candidate.width,

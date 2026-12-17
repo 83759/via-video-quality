@@ -10,6 +10,32 @@ cp config.example.json config.json
 Set your SCITAS SSH details in `.env` and the dataset directory in
 `config.json`. Both files are ignored by Git.
 
+## Code map
+
+The report's final model, the Task-Decoupled DINOv2-TCN, is the `dinov2_final`
+experiment. Other packages are the baselines compared in the report, or earlier
+explorations that are kept but not reported.
+
+| Role | Experiment (`src/experiments/`) | Method code (`src/methods/`) |
+| --- | --- | --- |
+| **Final model** | `dinov2_final` (train), `dinov2_final_evaluate` (test) | `dinov2_final`, `dinov2_tcn`, `dinov2_roi`, `video_tcn`, `per_label` |
+| Cross-validation of its candidate settings | `dinov2_final_cv --split S` | as above |
+| Baseline: simple CNN | `cnn` | `cnn`, `frame_pipeline.py` |
+| Baseline: branched CNN | `branched_cnn` | `branched_cnn`, `frame_pipeline.py` |
+| Baseline: ResNet-18 + TCN | `video_tcn` | `video_tcn` |
+| Baseline: DINOv2 + TCN | `dinov2_tcn` | `dinov2_tcn`, `video_tcn` |
+| Baselines retrained on the CV splits | `model_comparison --split S` | as above |
+| Explored, not in the report | `video_tcn_tune`, `dinov2_tcn_tune`, `dinov2_t0_tune`, `dinov2_tcn_roi`, `dinov2_best_per_label`, `dinov3_resnet`, `laplacian` | `dinov2_cervix`, `dinov3_resnet`, `laplacian` |
+| Infrastructure check | `dummy` | `dummy` |
+
+`S` is `holdout` or `fold1` to `fold5`. Shared code: `src/data.py` (dataset and
+test split), `src/experiments/common.py` (validation splits and folds),
+`src/testing/` (metrics), `src/methods/base.py` and `torch_method.py`.
+Released weights: `scripts/download_models.sh`, then `src/predict_video.py`
+runs them on one video; `webapp/` runs them on a phone. The report's tables
+and figures come from `report/scripts/` (`build_manifest.py`, then
+`compare_models.py`, then `build_assets.py`).
+
 Training defaults to development mode. The existing case partitions, training,
 validation-loss checkpoint selection, and validation-F1 threshold selection are
 unchanged. These commands produce fitted validation diagnostics without reading

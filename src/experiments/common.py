@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 from torch.utils.data import Subset
 
-from data import CervixQualityDataset
+from data import TARGET_NAMES, CervixQualityDataset
 from testing import evaluate, test
 
 
@@ -83,6 +83,64 @@ def split_cases(dataset, *, train_ratio: float, seed: int):
         i for i, case in enumerate(sample_cases) if case not in train_cases
     ]
     return Subset(dataset, train_indices), Subset(dataset, validation_indices)
+
+
+def development_folds(dataset, *, n_folds: int, seed: int) -> list[set[str]]:
+    """Assign the development videos to folds, keeping whole videos together.
+
+    ROI-absent frames cluster in a few videos, so videos with any are dealt
+    out first, most ROI-absent frames first; then videos with a visible t0;
+    then the rest, in a seeded order. Dealing continues round robin across
+    these groups, so the folds also have equal sizes.
+    """
+    roi = TARGET_NAMES.index("roi")
+    videos = list(dataset.train_videos)
+    roi_frames = {
+        video.case_id: int(dataset.targets[list(video.indices), roi].sum())
+        for video in videos
+    }
+    rng = np.random.default_rng(seed)
+    with_roi = sorted(
+        (video for video in videos if roi_frames[video.case_id]),
+        key=lambda video: (-roi_frames[video.case_id], video.case_id),
+    )
+    rest = sorted(
+        (video for video in videos if not roi_frames[video.case_id]),
+        key=lambda video: video.case_id,
+    )
+    visible = [video for video in rest if video.t0_index >= 0]
+    hidden = [video for video in rest if video.t0_index < 0]
+    order = (
+        with_roi
+        + [visible[i] for i in rng.permutation(len(visible))]
+        + [hidden[i] for i in rng.permutation(len(hidden))]
+    )
+    folds = [set() for _ in range(n_folds)]
+    for position, video in enumerate(order):
+        folds[position % n_folds].add(video.case_id)
+    return folds
+
+
+def development_validation_cases(
+    dataset, split: str, *, train_ratio: float, seed: int, n_folds: int
+) -> set[str]:
+    """Validation videos of the shared split ("holdout") or of a fold ("fold1"...)."""
+    if split == "holdout":
+        _, validation = split_cases(dataset.train, train_ratio=train_ratio, seed=seed)
+        return set(case_ids(validation))
+    if split.startswith("fold") and split[4:].isdigit() and 1 <= int(split[4:]) <= n_folds:
+        return development_folds(dataset, n_folds=n_folds, seed=seed)[int(split[4:]) - 1]
+    raise ValueError(f"Unknown development split: {split}")
+
+
+def split_by_cases(dataset, validation_cases: set[str]):
+    """Split data into training and validation parts by the validation videos."""
+    sample_cases = case_ids(dataset)
+    train = [i for i, case in enumerate(sample_cases) if case not in validation_cases]
+    validation = [i for i, case in enumerate(sample_cases) if case in validation_cases]
+    if not train or not validation:
+        raise ValueError("Both parts of a split need at least one video")
+    return Subset(dataset, train), Subset(dataset, validation)
 
 
 def create_run_dir(experiment: str) -> Path:

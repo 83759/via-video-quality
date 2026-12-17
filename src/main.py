@@ -25,6 +25,8 @@ EXPERIMENTS = {
     "dinov2_best_per_label_evaluate": "experiments.dinov2_best_per_label.evaluate",
     "dinov2_final": "experiments.dinov2_final.experiment",
     "dinov2_final_evaluate": "experiments.dinov2_final.evaluate",
+    "dinov2_final_cv": "experiments.dinov2_final.cv",
+    "model_comparison": "experiments.model_comparison.experiment",
     "laplacian": "experiments.laplacian.experiment",
     "dummy": "experiments.dummy.experiment",
     "cnn_evaluate": "experiments.cnn.evaluate",
@@ -57,6 +59,14 @@ def main() -> None:
         "--checkpoint",
         type=Path,
         help="Existing checkpoint for a checkpoint evaluation or explanation experiment",
+    )
+    parser.add_argument(
+        "--split",
+        help="Development split for dinov2_final_cv and model_comparison: holdout or fold1-fold5",
+    )
+    parser.add_argument(
+        "--candidate",
+        help="dinov2_final_cv: score only this candidate, as BRANCH:INDEX (e.g. roi_branch:2)",
     )
     args = parser.parse_args()
 
@@ -93,6 +103,15 @@ def main() -> None:
         options = {} if args.experiment == "dummy" else {"final_test": args.final_test}
         if args.checkpoint is not None:
             options["checkpoint_path"] = args.checkpoint
+        split_experiments = ("dinov2_final_cv", "model_comparison")
+        if (args.split is not None) != (args.experiment in split_experiments):
+            raise ValueError("--split is required by, and only used by, " + " and ".join(split_experiments))
+        if args.split is not None:
+            options["split"] = args.split
+        if args.candidate:
+            if args.experiment != "dinov2_final_cv":
+                raise ValueError("--candidate is only used by dinov2_final_cv")
+            options["candidate"] = args.candidate
         experiment.run(config["dataset"], **options)
     except (OSError, TypeError, ValueError) as error:
         parser.error(str(error))
