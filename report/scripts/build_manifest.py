@@ -179,9 +179,10 @@ def main() -> None:
 
     manifest = {
         "base": os.path.relpath(results, args.manifest.resolve().parent),
-        "bootstrap": ["holdout", "test"],
-        "thresholds_from": {"test": "holdout"},
-        "splits": splits,
+        "bootstrap": ["test"],
+        "thresholds_from": {"test": list(FOLDS)},
+        # Scored in order: the test set reuses the folds' thresholds, so it comes last.
+        "splits": {name: splits[name] for name in [*(s for s in splits if s != "test"), "test"]},
     }
     args.manifest.write_text(json.dumps(manifest, indent=2) + "\n")
     (args.manifest.parent / "cv_selection.json").write_text(json.dumps(selection, indent=2) + "\n")

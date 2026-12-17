@@ -2,11 +2,13 @@
 
 Reads a JSON manifest mapping split -> model -> prediction files and writes
 ``comparison.json`` with per-label and macro F1, ROC-AUC and AP, video-level
-bootstrap confidence intervals on the holdout split, paired bootstrap tests,
+bootstrap confidence intervals on the splits listed in ``bootstrap`` (the test set),
 cross-validation fold statistics with paired t-tests, and t0 metrics.
 
 Thresholds follow ``src/experiments/thresholds.py``: per label, the score that
-maximizes F1 on the evaluated split (ties keep the highest threshold).
+maximizes F1 on the evaluated split (ties keep the highest threshold). A split
+listed in ``thresholds_from`` (the test set) instead uses the median of the
+thresholds fitted on the listed splits (the five CV folds).
 
 Usage: python compare_models.py MANIFEST.json OUTPUT_DIR [--bootstrap B]
 """
@@ -190,6 +192,27 @@ def paired_p(differences: np.ndarray) -> float:
     return float(min(1.0, 2 * tail))
 
 
+def write_shipped_thresholds(manifest: dict, output: dict, path: Path) -> None:
+    """Save the final model's fold-median test thresholds for webapp/export_models.py --thresholds."""
+    folds = manifest.get("thresholds_from", {}).get("test")
+    test = output["splits"].get("test", {}).get("models", {}).get("final")
+    if not isinstance(folds, list) or test is None:
+        return
+
+    def record(model: dict) -> dict:
+        return {
+            "thresholds": dict(zip(LABELS, model["thresholds"])),
+            "t0_presence_threshold": (model["t0"] or {}).get("presence_threshold"),
+        }
+
+    path.write_text(json.dumps({
+        "description": "Median over the cross-validation folds of the F1-maximizing threshold "
+        "on each fold's validation videos (report/scripts/compare_models.py)",
+        **record(test),
+        "folds": {fold: record(output["splits"][fold]["models"]["final"]) for fold in folds},
+    }, indent=2) + "\n")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
@@ -214,10 +237,13 @@ def main() -> None:
                 raise ValueError(f"{split_name}/{model}: frames or targets differ")
             source = manifest.get("thresholds_from", {}).get(split_name)
             presence_threshold = None
-            if source:  # e.g. test: reuse thresholds fitted on validation
-                fitted = output["splits"][source]["models"][model]
-                thresholds = np.array(fitted["thresholds"])
-                presence_threshold = (fitted["t0"] or {}).get("presence_threshold")
+            if source:  # e.g. test: the median of the thresholds fitted on each CV fold
+                sources = [source] if isinstance(source, str) else source
+                fitted = [output["splits"][name]["models"][model] for name in sources]
+                thresholds = np.median([record["thresholds"] for record in fitted], axis=0)
+                presence = [(record["t0"] or {}).get("presence_threshold") for record in fitted]
+                if all(value is not None for value in presence):
+                    presence_threshold = float(np.median(presence))
             else:
                 thresholds = select_thresholds(targets, scores)
             loaded[model] = (targets, scores, thresholds)
@@ -295,6 +321,7 @@ def main() -> None:
     output["cv"] = cv
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "comparison.json").write_text(json.dumps(output, indent=2))
+    write_shipped_thresholds(manifest, output, args.output / "cv_thresholds.json")
     print(json.dumps({s: {m: {k: round(v, 4) for k, v in r["metrics"].items() if k.startswith("macro")}
                           for m, r in rec["models"].items()} for s, rec in output["splits"].items()}, indent=1))
 

@@ -3,5 +3,5 @@ We predict five frame defects (blur, absent cervix, reflections, blood, occlusio
 Our Task-Decoupled DINOv2-TCN gives each task its own branch: temporal convolutional networks over frozen DINOv2 features for the defects and the acid timing, and a fine-tuned DINOv2 on the whole frame for cervix absence.
 In five-fold cross-validation over whole videos, it reaches a macro average precision (AP) of 0.52 [0.46, 0.59], against 0.30 for a CNN trained on single frames ($p=0.004$), and locates the acid application within 0.78 frames on average.
 The separate branches add 0.05 AP over a single temporal network ($p=0.02$).
-On 45 held-out test videos, macro AP is 0.56.
+On 45 held-out test videos, macro AP is 0.52.
 Defects are concentrated in few videos, and some errors reflect subjective annotations.

@@ -1,5 +1,5 @@
 \begin{table}[h]
-\caption{Effect of each step of Section~\ref{sec:steps}: CV mean difference with paired $t$-test; validation split with paired bootstrap.}
+\caption{Effect of each step of Section~\ref{sec:steps}: mean difference over the five CV folds, with paired $t$-test $p$-value.}
 \label{tab:steps}
 \centering\footnotesize\setlength{\tabcolsep}{3pt}
 \resizebox{\columnwidth}{!}{\input{tables/steps}}
@@ -15,7 +15,7 @@
 \begin{figure*}[h]
 \centering
 \includegraphics[width=\textwidth]{figures/roc_validation.pdf}
-\caption{ROC curves per label on the 51 videos of the validation split. The dashed line is a random classifier. Defects are rare, so the curves are dominated by the many negative frames: a model can reach a high AUC and still raise many false alarms among the few positives, which AP shows.}
+\caption{ROC curves per label on the validation videos of the five CV folds. The dashed line is a random classifier. Defects are rare, so the curves are dominated by the many negative frames: a model can reach a high AUC and still raise many false alarms among the few positives, which AP shows.}
 \label{fig:roc}
 \end{figure*}
 

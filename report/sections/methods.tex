@@ -101,13 +101,13 @@ A fixed search selects 45 test videos (15\%) whose label frequencies match the w
 The other 255 development videos are split into five folds of 51 videos.
 The folds spread the videos with many ROI-absent frames and the visible-$t_0$ videos evenly.
 In every fold all models are trained again on the other 204 videos.
-The model evaluated on the test set was trained on one further split of the development videos (seed 42, 204 training and 51 validation videos), which we call the \emph{validation split}.
+The model we test and ship is trained with the selected settings on one further split of the development videos (seed 42, 204 training and 51 validation videos), whose validation videos set its early stopping.
+Its decision threshold for each label, and for $t_0$ visibility, is the median over the five folds of the threshold maximizing F1 on each fold's validation videos.
 
 \textbf{Settings chosen by cross-validation (CV).}
 Each branch has two to four candidate settings (Appendix~\ref{app:config}).
 Each is trained in each fold, and we keep the best mean over the folds of the validation loss (quality TCN, ROI branch), the $t_0$ MAE ($t_0$ TCN) or the presence accuracy (presence TCN).
 The baselines keep their original settings.
-The test model was selected earlier on the validation split alone; it differs in three settings, with CV scores close to the selected ones (Appendix~\ref{app:config}).
 
 \textbf{Metrics.}
 Per label we report the area under the ROC curve (AUC) and the average precision (AP, the area under the precision-recall curve), which shows false alarms among rare positives that AUC hides.
@@ -117,7 +117,6 @@ For $t_0$ we report the mean absolute error (MAE) and the maximum error, in fram
 \textbf{Uncertainty.}
 On CV we report the mean over the five folds with a 95\% confidence interval (CI) from the $t$ distribution (4 degrees of freedom).
 Two models are compared with a paired $t$-test on their five per-fold differences.
-On the single validation split we use a video bootstrap~\cite{efron1993}: we draw 51 videos with replacement from the 51 validation videos and recompute the metric, 2000 times; the middle 95\% of the values is the CI.
-We resample whole videos because the frames of one video are strongly correlated.
-To compare two models we score both on the same resampled videos; the $p$-value is twice the fraction of samples where the difference has the opposite sign.
 We test macro scores, one test per step; per-label tests are corrected for multiple testing with the Holm method~\cite{holm1979}.
+On the test set we use a video bootstrap~\cite{efron1993}: we draw 45 videos with replacement from the 45 test videos and recompute the metric, 2000 times; the middle 95\% of the values is the CI.
+We resample whole videos because the frames of one video are strongly correlated.

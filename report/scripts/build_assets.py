@@ -96,14 +96,13 @@ def _name(model: str) -> str:
 
 
 def main_table(comparison: dict) -> str:
-    holdout = comparison["splits"]["holdout"]["models"]
     cv = comparison["cv"]["models"]
     rows = [
-        r"\begin{tabular}{@{}l|ccc|cc|c@{}}",
+        r"\begin{tabular}{@{}l|ccc|cc@{}}",
         r"\toprule",
         r" & \multicolumn{3}{c|}{5-fold CV: macro score, mean [95\% CI]}"
-        r" & \multicolumn{2}{c|}{CV: $t_0$ error (frames)} & Validation split \\",
-        r"Model & AUC & AP & F1 & MAE & max & AP [95\% CI] \\",
+        r" & \multicolumn{2}{c}{CV: $t_0$ error (frames)} \\",
+        r"Model & AUC & AP & F1 & MAE & max \\",
         r"\midrule",
     ]
     for model in MODELS:
@@ -112,33 +111,30 @@ def main_table(comparison: dict) -> str:
         cells = [_cv(cv, model, key) for key in ("macro_auc", "macro_ap", "macro_f1")]
         worst = cv.get(model, {}).get("t0_max_error")
         cells += [_cv(cv, model, "t0_mae", interval=False), str(int(max(worst["folds"]))) if worst else "--"]
-        cells += [_ci(holdout[model], "macro_ap") if model in holdout else "--"]
         rows.append(f"{_name(model)} & " + " & ".join(cells) + r" \\")
     rows += [r"\bottomrule", r"\end{tabular}"]
     return "\n".join(rows)
 
 
 def steps_table(comparison: dict) -> str:
-    """Change of each step in CV (paired t-test) and on the validation split (paired bootstrap)."""
-    tests = comparison["splits"]["holdout"].get("paired_bootstrap", [])
+    """Mean change of each step over the CV folds, with paired t-test p-values."""
     cv_tests = comparison["cv"]["paired_t"]
     rows = [
-        r"\begin{tabular}{@{}lccc|c@{}}",
+        r"\begin{tabular}{@{}lccc@{}}",
         r"\toprule",
-        r" & \multicolumn{3}{c|}{5-fold CV: $\Delta$ ($p$)} & Val. split \\",
-        r"Step & AUC & AP & $t_0$ MAE & AP $\Delta$ ($p$) \\",
+        r" & \multicolumn{3}{c}{5-fold CV: $\Delta$ ($p$)} \\",
+        r"Step & AUC & AP & $t_0$ MAE \\",
         r"\midrule",
     ]
 
     def cell(items, first, second, metric, key):
         for item in items:
             if item["from"] == first and item["to"] == second and item["metric"] == metric:
-                return f"{item[key]:+.3f} ({_p(item['p_bootstrap' if 'p_bootstrap' in item else 'p'])})"
+                return f"{item[key]:+.3f} ({_p(item['p'])})"
         return "--"
 
     for first, second in COMPARISON_STEPS:
         cells = [cell(cv_tests, first, second, m, "mean_difference") for m in ("macro_auc", "macro_ap", "t0_mae")]
-        cells += [cell(tests, first, second, "macro_ap", "difference")]
         rows.append(f"{STEP_NAMES[(first, second)]} & " + " & ".join(cells) + r" \\")
     rows += [r"\bottomrule", r"\end{tabular}"]
     return "\n".join(rows)
@@ -236,13 +232,16 @@ def fold_figure(comparison: dict, path: Path) -> None:
 
 
 def roc_figure(manifest: dict, manifest_dir: Path, path: Path) -> None:
+    """ROC curves per label, pooling the validation videos of the five CV folds."""
     base = (manifest_dir / manifest["base"]).resolve()
-    split = manifest["splits"]["holdout"]
+    folds = [manifest["splits"][f"fold{k}"] for k in range(1, 6)]
     fig, axes = plt.subplots(1, len(LABELS), figsize=(7.1, 1.75), sharey=True)
     for model in MODELS:
-        if model not in split:
+        if not all(model in fold for fold in folds):
             continue
-        _, targets, scores = load_frames(split[model], base)
+        loaded = [load_frames(fold[model], base) for fold in folds]
+        targets = np.vstack([frames[1] for frames in loaded])
+        scores = np.vstack([frames[2] for frames in loaded])
         for column, axis in enumerate(axes):
             fpr, tpr, _ = roc_curve(targets[:, column], scores[:, column])
             axis.plot(fpr, tpr, color=COLORS[model], lw=1.1 if model != "final" else 1.6,

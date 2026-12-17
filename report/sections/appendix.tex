@@ -6,9 +6,9 @@ The ideas, the choice of methods (TCNs, DINOv2, the decoupled branches), the exp
 \section{Model configuration}
 \label{app:config}
 Table~\ref{tab:config} lists the settings.
-All TCNs use seven residual blocks with dilations $1,2,\dots,64$, width 64, dropout 0.3, Adam (weight decay $10^{-4}$), batches of 8 videos, at most 35 epochs and early stopping after 8 epochs without improvement.
+All TCNs use seven residual blocks with dilations $1,2,\dots,64$, width 64, dropout 0.3 unless stated in Table~\ref{tab:config}, Adam (weight decay $10^{-4}$), batches of 8 videos, at most 35 epochs and early stopping after 8 epochs without improvement.
 Binary losses weight positives by $(N_{\text{neg}}/N_{\text{pos}})^{1/2}$.
-Thresholds maximize F1 on validation.
+Thresholds maximize F1 on validation; the shipped model uses the median of the five fold thresholds.
 \input{tables/config}
 
 \section{Additional results}

@@ -1,22 +1,27 @@
 {
   "base": "../../results",
   "bootstrap": [
-    "holdout",
     "test"
   ],
   "thresholds_from": {
-    "test": "holdout"
+    "test": [
+      "fold1",
+      "fold2",
+      "fold3",
+      "fold4",
+      "fold5"
+    ]
   },
   "splits": {
     "holdout": {
       "dinov2_tcn": {
-        "pred": "3290807/experiments/dinov2_final/20261214T214639082686Z/candidates/quality_tcn/predictions.csv",
-        "t0": "3290807/experiments/dinov2_final/20261214T214639082686Z/candidates/quality_tcn/t0_predictions.csv"
+        "pred": "3294187/experiments/dinov2_final/20261217T040648603609Z/candidates/quality_tcn/predictions.csv",
+        "t0": "3294187/experiments/dinov2_final/20261217T040648603609Z/candidates/quality_tcn/t0_predictions.csv"
       },
       "final": {
-        "pred": "3290807/experiments/dinov2_final/20261214T214639082686Z/validation/predictions.csv",
-        "t0": "3290807/experiments/dinov2_final/20261214T214639082686Z/validation/t0_predictions.csv",
-        "presence": "3290807/experiments/dinov2_final/20261214T214639082686Z/validation/t0_predictions.csv"
+        "pred": "3294187/experiments/dinov2_final/20261217T040648603609Z/validation/predictions.csv",
+        "t0": "3294187/experiments/dinov2_final/20261217T040648603609Z/validation/t0_predictions.csv",
+        "presence": "3294187/experiments/dinov2_final/20261217T040648603609Z/validation/t0_predictions.csv"
       },
       "simple_cnn": {
         "pred": "3293977/experiments/model_comparison/20261216T223211150993Z/simple_cnn/predictions.csv"
@@ -27,13 +32,6 @@
       "resnet_tcn": {
         "pred": "3293977/experiments/model_comparison/20261216T223211150993Z/resnet_tcn/predictions.csv",
         "t0": "3293977/experiments/model_comparison/20261216T223211150993Z/resnet_tcn/t0_predictions.csv"
-      }
-    },
-    "test": {
-      "final": {
-        "pred": "3291487/experiments/dinov2_final_evaluate/20261215T175120235012Z/test/predictions.csv",
-        "t0": "3291487/experiments/dinov2_final_evaluate/20261215T175120235012Z/test/t0_predictions.csv",
-        "presence": "3291487/experiments/dinov2_final_evaluate/20261215T175120235012Z/test/t0_predictions.csv"
       }
     },
     "fold1": {
@@ -154,6 +152,13 @@
       "resnet_tcn": {
         "pred": "3293995/experiments/model_comparison/20261216T232516874268Z/resnet_tcn/predictions.csv",
         "t0": "3293995/experiments/model_comparison/20261216T232516874268Z/resnet_tcn/t0_predictions.csv"
+      }
+    },
+    "test": {
+      "final": {
+        "pred": "3294196/experiments/dinov2_final_evaluate/20261217T043346525948Z/test/predictions.csv",
+        "t0": "3294196/experiments/dinov2_final_evaluate/20261217T043346525948Z/test/t0_predictions.csv",
+        "presence": "3294196/experiments/dinov2_final_evaluate/20261217T043346525948Z/test/t0_predictions.csv"
       }
     }
   }
