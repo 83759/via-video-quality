@@ -71,6 +71,12 @@ another model folder, `--max-frames N` (default 120; 0 for all frames).
 The Task-Decoupled DINOv2-TCN (report, Section II-B and Fig. 1) gives each task
 its own branch:
 
+![Task-Decoupled DINOv2-TCN architecture](report/figures/architecture.png)
+
+*(a) Three TCNs read frozen DINOv2 features of the centre crop; a second DINOv2,
+partly fine-tuned on the whole frame, predicts ROI absence. (b) Dilated temporal
+convolutions: each layer looks twice as far as the previous one.*
+
 - **Quality TCN**: a temporal convolutional network over frozen DINOv2 ViT-S/14
   features of the centre crop of every frame. Gives blur, reflections, blood
   and occlusion.
