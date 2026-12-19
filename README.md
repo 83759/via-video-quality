@@ -283,8 +283,8 @@ validation-tuned thresholds.
 
 Everything above runs with plain Python and shell scripts. If you use
 [mise](https://mise.jdx.dev), `mise.toml` defines shortcuts for the common
-commands and installs the tools they need (uv, TinyTeX, miniserve,
-cloudflared) on first use, without touching your system:
+commands and manages Python 3.12, GitHub CLI, uv, TinyTeX, miniserve and
+cloudflared.
 
 ```sh
 curl https://mise.run | sh     # or: brew install mise
@@ -294,6 +294,7 @@ mise tasks                     # list the tasks
 
 | Task | Does |
 | --- | --- |
+| `mise run setup` | creates or reuses `.venv` and installs `requirements.txt`. Activate it with `source .venv/bin/activate` |
 | `mise run download-models [--app] [--run] [TAG]` | `scripts/download_models.sh` with the same arguments |
 | `mise run app` | serves `webapp/` with a temporary public HTTPS address for the phone |
 | `mise run report` | rebuilds the report's tables and figures and compiles `report/main.pdf` (seconds) |

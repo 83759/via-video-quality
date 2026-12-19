@@ -1,6 +1,18 @@
 [tools]
+python = "3.12"
+gh = "2.108.0"
 cloudflared = "2026.11.2"
 miniserve = "0.35.0"
+
+[tasks.setup]
+description = "Install the Python dependencies in .venv"
+tools = { uv = "0.13.9" }
+run = '''
+if [ ! -d .venv ]; then
+  python3.12 -m venv .venv
+fi
+uv pip install --python .venv/bin/python -r requirements.txt
+'''
 
 [tasks.submit]
 description = "Submit main.py to SCITAS Jed, stream output, and download results"
