@@ -15,8 +15,8 @@ uv pip install --python .venv/bin/python -r requirements.txt
 '''
 
 [tasks.submit]
-description = "Submit main.py to SCITAS Jed, stream output, and download results"
-run = "./scripts/submit.sh src/main.py --batch slurm/jed.sbatch --env .env --config config.json --"
+description = "Submit main.py to SCITAS Izar, stream output, and download results"
+run = "./scripts/submit.sh src/main.py --batch slurm/izar.sbatch --env .env --config config.json --"
 
 [tasks.resume]
 description = "Reconnect to a SCITAS job by ID and download its logs and results"

@@ -299,7 +299,7 @@ mise tasks                     # list the tasks
 | `mise run app` | serves `webapp/` with a temporary public HTTPS address for the phone |
 | `mise run report` | rebuilds the report's tables and figures and compiles `report/main.pdf` (seconds) |
 | `mise run report-score` | rescores the runs listed in `report/scripts/manifest.json` (several minutes), then runs `report` |
-| `mise run submit --experiment NAME` | submits `src/main.py` to the cluster in `.env` with `slurm/jed.sbatch` and `config.json`, then downloads the results |
+| `mise run submit --experiment NAME` | submits `src/main.py` to the cluster in `.env` with `slurm/izar.sbatch` and `config.json`, then downloads the results |
 | `mise run resume JOB_ID` | reconnects to a job and downloads its logs and results |
 | `mise run cancel JOB_ID` | cancels a job |
 
